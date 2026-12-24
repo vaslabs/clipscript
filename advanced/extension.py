@@ -61,8 +61,8 @@ def filtered(video, picture=None, sound=None, steady=False):
 
 def personal_folder():
     settings = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(os.environ.get("INSTAGRAMMER_EXTENSIONS")
-                or Path(settings) / "instagrammer/extensions")
+    return Path(os.environ.get("CLIPSCRIPT_EXTENSIONS")
+                or Path(settings) / "clipscript/extensions")
 
 
 def _describe(name, module):
@@ -102,7 +102,7 @@ def find():
             seen.add(name)
             try:
                 spec = importlib.util.spec_from_file_location(
-                    f"instagrammer_extension_{path.stem}", path)
+                    f"clipscript_extension_{path.stem}", path)
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
                 yield name, _describe(name, module), ""

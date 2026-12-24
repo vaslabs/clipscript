@@ -51,8 +51,8 @@ class Share(unittest.TestCase):
     def share(self, *args):
         return subprocess.run(
             [ROOT / "share-extension.sh", *args], cwd=self.dir, capture_output=True, text=True,
-            env={**os.environ, "INSTAGRAMMER_EXTENSIONS": str(self.personal),
-                 "INSTAGRAMMER_REPOSITORY": str(self.remote), "GIT_AUTHOR_NAME": "T",
+            env={**os.environ, "CLIPSCRIPT_EXTENSIONS": str(self.personal),
+                 "CLIPSCRIPT_REPOSITORY": str(self.remote), "GIT_AUTHOR_NAME": "T",
                  "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "T",
                  "GIT_COMMITTER_EMAIL": "t@example.org"}, timeout=60)
 
@@ -112,6 +112,32 @@ class Share(unittest.TestCase):
         self.assertEqual(git("rev-list", "--count", "main..extension/tint",
                              cwd=self.remote).strip(), "2")
         self.assertNotIn("merge_request.create", result.stdout)
+
+    def test_through_a_fork(self):
+        fork = self.dir / "fork.git"
+        git("clone", "-q", "--bare", str(self.remote), str(fork), cwd=self.dir)
+        git("config", "receive.advertisePushOptions", "true", cwd=fork)
+        hook = fork / "hooks/post-receive"
+        hook.write_text((self.remote / "hooks/post-receive").read_text())
+        hook.chmod(0o755)
+        # The project has moved on since it was forked.
+        (self.dir / "work/news.txt").write_text("new")
+        git("add", ".", cwd=self.dir / "work")
+        git("commit", "-q", "-m", "news", cwd=self.dir / "work")
+        git("push", "-q", str(self.remote), "main", cwd=self.dir / "work")
+
+        result = self.share("--fork", str(fork), "tint")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.branches(), ["main"])
+        self.assertIn("extension/tint", git("branch", "--list", cwd=fork) +
+                      git("branch", "--format=%(refname:short)", cwd=fork))
+        self.assertIn("merge_request.target_project=vaslabs-ltd/clipscript", result.stdout)
+        self.assertEqual(git("show", "extension/tint:news.txt", cwd=fork), "new")
+        with open(self.personal / "tint.py", "a") as file:
+            file.write("# better\n")
+        result = self.share("--fork", str(fork), "--update", "tint")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("# better", git("show", "extension/tint:extensions/tint.py", cwd=fork))
 
     def test_says_when_no_link_came_back(self):
         self.assertIn("No link", self.share("tint").stdout)

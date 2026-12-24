@@ -3,7 +3,7 @@
   "owner": { "name": "vaslabs" },
   "plugins": [
     {
-      "name": "instagrammer",
+      "name": "clipscript",
       "source": "./",
       "description": "Edit videos by asking Claude."
     }

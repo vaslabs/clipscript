@@ -42,7 +42,7 @@ class Personal(unittest.TestCase):
         (self.dir / "goal.clj").write_text(script)
         return subprocess.run(
             [ROOT / tool, *([] if tool == "steps.sh" else ["goal.clj"])], cwd=self.dir,
-            env={**os.environ, "INSTAGRAMMER_EXTENSIONS": str(self.extensions)},
+            env={**os.environ, "CLIPSCRIPT_EXTENSIONS": str(self.extensions)},
             capture_output=True, text=True, timeout=60)
 
     def assert_fails(self, message, *script):

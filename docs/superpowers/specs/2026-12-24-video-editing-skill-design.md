@@ -55,6 +55,11 @@ A Claude Code plugin, installed from the GitLab repository.
 2. Extensions
 3. Skill and plugin, tried out with fresh agents on real requests
 
+## Since then
+The project is now Clipscript, prepared for open source. Because anyone may install it,
+Claude always asks before proposing a step, unless the person has agreed to that in
+their own CLAUDE.md. People who can't push here go through a fork.
+
 ## What the trials showed
 Fresh agents got the same requests with and without the skill, on a generated match and
 a local stand-in for GitLab.

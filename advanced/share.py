@@ -15,7 +15,8 @@ from pathlib import Path
 from advanced.extension import find, personal_folder
 from pipeline.timeline import ScriptError
 
-REPOSITORY = "git@gitlab.com:vaslabs-ltd/instagrammer.git"
+PROJECT = "vaslabs-ltd/clipscript"
+REPOSITORY = f"git@gitlab.com:{PROJECT}.git"
 
 
 def _git(*args, cwd=None):
@@ -39,7 +40,7 @@ def _run_tests(clone, empty):
     def run(module):
         return module, subprocess.run(
             ["bash", "./test.sh", f"tests.{module}"], cwd=clone, text=True,
-            capture_output=True, env={**os.environ, "INSTAGRAMMER_EXTENSIONS": str(empty)})
+            capture_output=True, env={**os.environ, "CLIPSCRIPT_EXTENSIONS": str(empty)})
 
     with ThreadPoolExecutor(4) as pool:
         for module, result in pool.map(run, sorted(p.stem for p in
@@ -49,7 +50,7 @@ def _run_tests(clone, empty):
                                   f"{(result.stdout + result.stderr)[-3000:]}")
 
 
-def share(name, requirements, check_only=False, update=False):
+def share(name, requirements, check_only=False, update=False, fork=None):
     stem, folder = name.replace("-", "_"), personal_folder()
     _, usage, about, example, uses = _description(name)
     source, test, extra = (folder / f"{stem}.py", folder / f"test_ext_{stem}.py", folder / stem)
@@ -57,9 +58,10 @@ def share(name, requirements, check_only=False, update=False):
         raise ScriptError(f"there is no extension {name} in {folder}")
     if not test.is_file():
         raise ScriptError(f"write a test for it first, as {test}")
-    repository = os.environ.get("INSTAGRAMMER_REPOSITORY", REPOSITORY)
+    repository = os.environ.get("CLIPSCRIPT_REPOSITORY", REPOSITORY)
     branch = f"extension/{name}"
-    proposed = bool(_git("ls-remote", "--heads", repository, f"refs/heads/{branch}").strip())
+    target = fork or repository  # where the branch goes; the request is always to ours
+    proposed = bool(_git("ls-remote", "--heads", target, f"refs/heads/{branch}").strip())
     if proposed and not update:
         raise ScriptError(f"{name} is already proposed, on the branch {branch}. If that "
                           "one is yours, add your changes to it with --update")
@@ -69,12 +71,12 @@ def share(name, requirements, check_only=False, update=False):
     with tempfile.TemporaryDirectory() as temporary:
         clone, empty = Path(temporary) / "clone", Path(temporary) / "empty"
         empty.mkdir()
-        _git("clone", "-q", "--depth", "1", "--no-local", "--branch", "main", repository,
+        _git("clone", "-q", "--no-local", "--branch", "main", repository,
              str(clone))
         if (clone / f"extensions/{stem}.py").exists():
             raise ScriptError(f"{name} is already shared with everyone")
         if update:
-            _git("fetch", "-q", "--depth", "1", "origin", branch, cwd=clone)
+            _git("fetch", "-q", target, branch, cwd=clone)
             _git("checkout", "-q", "-b", branch, "FETCH_HEAD", cwd=clone)
         else:
             _git("checkout", "-q", "-b", branch, cwd=clone)
@@ -115,9 +117,10 @@ def share(name, requirements, check_only=False, update=False):
                                      f"Uses: {used or 'nothing from elsewhere'}"))
         options = [] if update else [
             "-o", "merge_request.create", "-o", "merge_request.target=main",
+            *(("-o", f"merge_request.target_project={PROJECT}") if fork else ()),
             "-o", f"merge_request.title=Add the {name} step",
             "-o", f"merge_request.description={' '.join(description.split())}"]
-        answer = _git("push", *options, "origin", branch, cwd=clone)
+        answer = _git("push", *options, target, branch, cwd=clone)
         print(answer.strip())
         print(f"{'Updated' if update else 'Proposed'} {name} on the branch {branch}.")
         link = re.search(r"https?://\S+/merge_requests/\d+", answer)
@@ -133,9 +136,12 @@ def main():
     parser.add_argument("--check", action="store_true", help="do everything but send it")
     parser.add_argument("--update", action="store_true",
                         help="add your changes to a proposal that is still open")
+    parser.add_argument("--fork", metavar="ADDRESS",
+                        help="your own copy of the project on GitLab, such as "
+                             "git@gitlab.com:you/clipscript.git, if you can't push to ours")
     args = parser.parse_args()
     try:
-        share(args.name, args.requirements, args.check, args.update)
+        share(args.name, args.requirements, args.check, args.update, args.fork)
     except ScriptError as error:
         sys.exit(f"error: {error}")
 

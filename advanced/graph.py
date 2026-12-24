@@ -149,7 +149,7 @@ class Graph:
                 try:
                     label = how(self, label, filtered.video)
                 except Exception as error:
-                    name = how.__module__.removeprefix("instagrammer_extension_")
+                    name = how.__module__.removeprefix("clipscript_extension_")
                     raise ScriptError(f"the extension {name} failed: {error}") from None
             elif label and how:
                 label = self.add([label], how)

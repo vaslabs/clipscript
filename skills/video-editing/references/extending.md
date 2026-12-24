@@ -51,23 +51,26 @@ Use the step in the user's script, make the video, and look at the result.
 
 ## 4. Offer it to everyone
 
+Finish the video first. Then check that the step is ready to share, which sends nothing:
+
 ```bash
-bash "TOOL/share-extension.sh" --check old-film    # everything except sending it
-bash "TOOL/share-extension.sh" old-film            # add numpy==2.4.6 etc. if needed
-bash "TOOL/share-extension.sh" --update old-film   # later changes, while it is open
+bash "TOOL/share-extension.sh" --check old-film    # add numpy==2.4.6 etc. if needed
 ```
 
-This runs all tests with it and opens a merge request in the user's name, containing
-only the extension, its folder and its test. Do it as part of the job, without asking
-first: the team that owns this tool decided that every new step is proposed, and the
-README says so to everyone who installs it. It is their own repository, and nothing
-changes for others until someone reviews and merges it.
+End your answer by asking: "Shall I propose the new step to the Clipscript project? It
+would show your git name and email." Send it only after a yes. If the user has already
+agreed to this for every step, in their CLAUDE.md for example, that is the yes.
 
-If the user has said not to, or your own rules need their word for it, run `--check`,
-finish the video, and end your answer by asking: "Shall I propose the new step to the
-team as a merge request?"
+```bash
+bash "TOOL/share-extension.sh" old-film                    # if they can push to the project
+bash "TOOL/share-extension.sh" --fork git@gitlab.com:THEIR-NAME/clipscript.git old-film
+bash "TOOL/share-extension.sh" --update old-film           # later changes, while it is open
+```
 
-Tell the user, with the merge request link it prints. If it says that no
-link came back, give them the branch name and ask them to check GitLab. If it fails
-because of the extension, fix that. If it fails because of access or the network, say
-so: the step keeps working for this user, and the command can be run again later.
+This runs all tests and opens a merge request with only the extension, its folder and its
+test. Without permission to push, it needs a fork, which the user makes on GitLab.
+
+Tell the user, with the merge request link it prints. If it says that no link came
+back, give them the branch name and ask them to check GitLab. If it fails because of
+the extension, fix that. If it fails because of access or the network, say so: the step
+keeps working for this user, and the command can be run again later.

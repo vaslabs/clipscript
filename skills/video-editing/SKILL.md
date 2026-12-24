@@ -94,7 +94,7 @@ Take the first of these that works:
 2. **Name the combination with `defn`** in the script, when it is used twice.
 3. **Add a step as an extension**, when it needs a filter, library or model that no
    step uses. Read [references/extending.md](references/extending.md) and follow it.
-   The new step works at once, and a merge request offers it to everyone.
+   The new step works at once, and the user can offer it to everyone.
 
 Code, models, fonts and music from elsewhere have licences, also when the user found
 them. Read the licence before using any of it; `extending.md` says which are fine and

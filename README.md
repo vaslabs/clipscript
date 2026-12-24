@@ -1,4 +1,4 @@
-# Instagrammer
+# Clipscript
 
 Turn a long recording into a short captioned clip by editing one text file.
 
@@ -35,8 +35,8 @@ All times are the ones you see while watching the recording. Reorder, trim or re
 Install it once, in a terminal:
 
 ```bash
-claude plugin marketplace add git@gitlab.com:vaslabs-ltd/instagrammer.git
-claude plugin install instagrammer@vaslabs
+claude plugin marketplace add https://gitlab.com/vaslabs-ltd/clipscript.git
+claude plugin install clipscript@vaslabs
 ```
 
 Then ask, in the folder with your recording:
@@ -45,9 +45,8 @@ Then ask, in the folder with your recording:
 
 - You get the video and the `.clj` script that made it, so changes are quick: "make the replay slower".
 - To find moments, Claude looks at stills from your video. Those pictures are sent to Claude.
-- If a step is missing, Claude adds it as an [extension](#extensions) and opens a merge request, so everyone gets it.
-- Claude may ask before opening it. To agree once and for all, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the merge request without asking me."
-- For updates, run `claude plugin marketplace update vaslabs`, then `claude plugin update instagrammer@vaslabs`. Or turn on auto-update in `/plugin`, under Marketplaces.
+- If a step is missing, Claude adds it as an [extension](#extensions) that works right away. It then asks whether to propose it here, so everyone gets it.
+- For updates, run `claude plugin marketplace update vaslabs`, then `claude plugin update clipscript@vaslabs`. Or turn on auto-update in `/plugin`, under Marketplaces.
 
 ## Captions
 
@@ -175,7 +174,7 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 - Each one says what it does, gives an example, and lists the source and licence of anything it uses. Without that, it won't run.
 - `./steps.sh` lists them with the built-in steps.
 - `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud.
-- To try one out, or keep it to yourself, put it in `~/.config/instagrammer/extensions/`. Python packages it needs go in a `requirements.txt` there.
+- To try one out, or keep it to yourself, put it in `~/.config/clipscript/extensions/`. Python packages it needs go in a `requirements.txt` there.
 
 ### Helpers
 
@@ -185,7 +184,7 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 ./look.sh recording.mkv                 # look.jpg: 16 stills with their times
 ./look.sh recording.mkv 04:00-04:15     # the same, for one part
 ./look.sh recording.mkv 04:05.5         # one full-size still
-./share-extension.sh old-film           # opens a merge request for your extension
+./share-extension.sh old-film           # proposes your extension, see Contributing
 ```
 
 ## Step by step
@@ -211,12 +210,21 @@ Prefer to cut first and add text later? Use two files. Here, caption times are f
 [00:18-00:21] -> bounce -> "Skill issue"
 ```
 
-## Tests
+## Contributing
+
+New steps are welcome. Write it with its test in `~/.config/clipscript/extensions/`, make a fork on GitLab, then:
 
 ```bash
-./test.sh
+./share-extension.sh --check old-film                                      # sends nothing
+./share-extension.sh --fork git@gitlab.com:you/clipscript.git old-film     # opens a merge request
 ```
 
-GitLab runs these on every push.
+- The request shows your git name and email.
+- Every extension is code that runs on other people's machines, so each one is reviewed before it's merged.
+- Work in the Vaslabs team? Leave out `--fork`. To let Claude propose steps without asking, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the merge request without asking me."
 
-Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), under the SIL Open Font License.
+`./test.sh` runs the tests. GitLab also runs them on every push.
+
+## Licence
+
+[MIT](LICENSE), © Vasilis Nicolaou. It includes [a speech model](assets/models/README.md) by Gregor Richards. Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), under the SIL Open Font License.

@@ -16,7 +16,7 @@ command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null \
     || fail "ffmpeg is not installed"
 
 # Changes when either the system's Python or the requirements change.
-extensions="${INSTAGRAMMER_EXTENSIONS:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/instagrammer/extensions}"
+extensions="${CLIPSCRIPT_EXTENSIONS:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/clipscript/extensions}"
 personal="$extensions/requirements.txt"
 wanted="$(python3 --version; cat "$here/requirements.txt")"
 ready() { [ -x "$venv/bin/python" ] && [ "$(cat "$venv/.ready" 2>/dev/null)" = "$wanted" ]; }
