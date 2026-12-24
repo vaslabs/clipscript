@@ -138,6 +138,15 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
 - **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
 - It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
+### Helpers
+
+```bash
+./steps.sh                              # every step and option
+./check.sh goal.clj                     # finds mistakes without making the video
+./look.sh recording.mkv                 # look.jpg: 16 stills with their times
+./look.sh recording.mkv 04:00-04:15     # the same, for one part
+```
+
 ## Step by step
 
 Prefer to cut first and add text later? Use two files. Here, caption times are from `staged.mp4`, not the recording.

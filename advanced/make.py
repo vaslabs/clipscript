@@ -10,8 +10,10 @@ from pipeline.media import check_output
 from pipeline.timeline import ScriptError
 
 
-def make(script_path, output):
-    check_output(output, script_path)
+def prepare(script_path, output=None):
+    """Works everything out without encoding: the video, and ffmpeg's arguments."""
+    if output:
+        check_output(output, script_path)
     script = Script(Path(script_path).parent)
     try:
         text = Path(script_path).read_text(encoding="utf-8")
@@ -19,14 +21,20 @@ def make(script_path, output):
         raise ScriptError(f"cannot read {script_path}: {error}") from error
     try:
         video = script.run(read(text))
-        check_output(output, *script.files)
+        if output:
+            check_output(output, *script.files)
         inputs, graph, picture, sound = build(video)
     except LangError as error:
         raise ScriptError(error.describe(script_path)) from None
     except RecursionError:
         raise ScriptError(f"{script_path}: the script is nested too deeply") from None
     maps = ["-map", f"[{picture}]"] + (["-map", f"[{sound}]"] if sound else [])
-    encode_with_layers([*inputs, "-filter_complex", graph, *maps], output)
+    return video, [*inputs, "-filter_complex", graph, *maps]
+
+
+def make(script_path, output):
+    video, args = prepare(script_path, output)
+    encode_with_layers(args, output)
     return video
 
 

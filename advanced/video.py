@@ -4,7 +4,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from pipeline.render import Sprite, layout
-from pipeline.timeline import END_TOLERANCE, Caption, ScriptError
+from pipeline.timeline import END_TOLERANCE, Caption, ScriptError, show_time
 
 MAX_PARTS = 100
 SLOWEST = 0.1
@@ -111,11 +111,6 @@ class Range:
 
     def __str__(self):
         return f"{show_time(self.start)}-{show_time(self.end)}"
-
-
-def show_time(seconds):
-    minutes, rest = divmod(round(seconds, 2), 60)
-    return f"{int(minutes):02d}:{rest:05.2f}".rstrip("0").rstrip(".")
 
 
 def inside(video, wanted):

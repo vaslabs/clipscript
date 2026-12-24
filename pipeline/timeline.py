@@ -53,6 +53,12 @@ def format_time(seconds):
     return f"{int(minutes):02d}:{rest:05.2f}"
 
 
+def show_time(seconds):
+    """Like format_time, without zeros that say nothing."""
+    minutes, rest = divmod(round(seconds, 2), 60)
+    return f"{int(minutes):02d}:{rest:05.2f}".rstrip("0").rstrip(".")
+
+
 def parse_range(text):
     match = _RANGE.fullmatch(text.strip())
     if not match:

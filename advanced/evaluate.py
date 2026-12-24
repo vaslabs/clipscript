@@ -27,15 +27,16 @@ class Function:
 @dataclass(frozen=True)
 class Step:
     usage: str
+    about: str
     run: object
 
 
 STEPS = {}
 
 
-def step(name, usage):
+def step(name, usage, about):
     def register(run):
-        STEPS[name] = Step(usage, run)
+        STEPS[name] = Step(usage, about, run)
         return run
     return register
 
@@ -84,7 +85,8 @@ class Call:
             raise self.wrong(f"this is {kind(arg.value)}, not {_KINDS[wanted]}", arg.pos)
 
 
-@step("video", '(video "recording.mkv")')
+@step("video", '(video "recording.mkv")',
+      "Opens a recording. The file is looked up next to the script.")
 def _video(call):
     (name,) = call.take(str)
     path = call.script.folder / name
@@ -95,7 +97,8 @@ def _video(call):
         raise LangError(str(error), call.args[0].pos) from None
 
 
-@step("cut", "(cut video [01:10 01:25])")
+@step("cut", "(cut video [01:10 01:25])",
+      "Keeps only this part. Times inside it are still the recording's.")
 def _cut(call):
     video, wanted = call.take(Video, Range)
     try:
@@ -104,7 +107,8 @@ def _cut(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
-@step("join", "(join video1 video2 ...)")
+@step("join", "(join video1 video2 ...)",
+      "Puts videos one after another. Times then start again from 00:00.")
 def _join(call):
     if not call.args:
         raise call.wrong("join needs at least one video", call.pos)
@@ -132,7 +136,8 @@ def _position(arg):
     return _POSITIONS[name]
 
 
-@step("slow", "(slow video 0.5)")
+@step("slow", "(slow video 0.5)",
+      "Slow motion, sound included; 0.5 is half speed. From 0.1 to just under 1.")
 def _slow(call):
     video, factor = call.take(Video, float)
     try:
@@ -141,7 +146,8 @@ def _slow(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
-@step("zoom", "(zoom video 2 :center), where the position may be left out")
+@step("zoom", "(zoom video 2 :center), where the position may be left out",
+      "Makes the picture bigger, from 1 to 10 times, towards a position.")
 def _zoom(call):
     video, amount, position = call.take(Video, float, Keyword, optional=1)
     towards = {} if position is None else {"position": _position(call.args[2])}
@@ -152,7 +158,9 @@ def _zoom(call):
 
 
 @step("vertical", "(vertical video :blur), where :blur may be a position such as :left, "
-                  "or left out")
+                  "or left out",
+      "Makes it 1080x1920 for Reels: cropped towards a position, or :blur for the "
+      "whole picture on a blurred background. Use it before text.")
 def _vertical(call):
     video, fit = call.take(Video, Keyword, optional=1)
     if fit is None:
@@ -165,13 +173,16 @@ def _vertical(call):
     return videos.vertical(video, options[fit.value])
 
 
-@step("mute", "(mute video)")
+@step("mute", "(mute video)",
+      "Removes the sound so far. Use it before music to replace the original sound.")
 def _mute(call):
     (video,) = call.take(Video)
     return videos.mute(video)
 
 
-@step("denoise", "(denoise video :strong), where :strong may be :voice or left out")
+@step("denoise", "(denoise video :strong), where :strong may be :voice or left out",
+      "Removes steady noise. :strong also takes quiet details; :voice keeps only "
+      "voices. Use it before music.")
 def _denoise(call):
     video, mode = call.take(Video, Keyword, optional=1)
     if mode is None:
@@ -184,7 +195,9 @@ def _denoise(call):
     return videos.denoise(video, mode.value)
 
 
-@step("music", '(music video "track.mp3" 0.5), where the volume may be left out')
+@step("music", '(music video "track.mp3" 0.5), where the volume may be left out',
+      "Adds music under the existing sound. The volume goes from 0 to 1, and is 0.5 "
+      "if left out. The track plays once.")
 def _music(call):
     video, name, volume = call.take(Video, str, float, optional=1)
     path = call.script.folder / name
@@ -201,7 +214,8 @@ def _music(call):
         raise LangError(str(error), call.args[2].pos) from None
 
 
-@step("fade-out", "(fade-out video 1s), where the length may be left out")
+@step("fade-out", "(fade-out video 1s), where the length may be left out",
+      "Ends in black and silence. Usually the last step.")
 def _fade_out(call):
     video, length = call.take(Video, Length, optional=1)
     try:
@@ -237,7 +251,9 @@ def _text_option(call, arg):
 
 
 @step("text", '(text video "words" [01:10 01:15] :bottom :pop :big "#ffd400"), '
-              "where only the words are required")
+              "where only the words are required",
+      "Shows text, for the whole video if no time is given. Options go in any "
+      "order.")
 def _text(call):
     if len(call.args) < 2:
         raise call.wrong("text needs a video and some words", call.pos)
@@ -446,3 +462,22 @@ class Script:
 
 def evaluate(nodes, folder):
     return Script(folder).run(nodes)
+
+
+def describe_steps():
+    """Everything a script can use, for people and for Claude."""
+    lines = []
+    for name, step in STEPS.items():
+        lines += [step.usage, f"    {step.about}"]
+        if name == "text":
+            for setting in ("position", "animation", "size"):
+                words = " ".join(f":{word}" for word, (kind, _) in _TEXT_OPTIONS.items()
+                                 if kind == setting)
+                lines.append(f"    {setting}: {words}")
+            lines.append('    color: a hex code such as "#ffd400"')
+        lines.append("")
+    return "\n".join([
+        "Steps. The video comes first, so inside (-> video ...) it is left out:", "",
+        *lines,
+        "Also: (def name value), (defn name [video words] (step ...)), "
+        "(-> video (step ...) ...)"])

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from pipeline.timeline import ScriptError
+from pipeline.timeline import ScriptError, show_time
 
 ENCODING = ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
@@ -22,6 +22,13 @@ class MediaInfo:
     height: int
     fps: Fraction
     has_audio: bool
+
+
+def describe(video):
+    """The facts about anything with a size, rate, duration and sound."""
+    sound = "with sound" if video.has_audio else "no sound"
+    return (f"{video.width}x{video.height}, {float(video.fps):.4g} fps, "
+            f"{show_time(video.duration)}, {sound}")
 
 
 def file_url(path):
