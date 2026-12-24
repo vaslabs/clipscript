@@ -151,6 +151,20 @@ def _zoom(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
+@step("vertical", "(vertical video :blur), where :blur may be a position such as :left, "
+                  "or left out")
+def _vertical(call):
+    video, fit = call.take(Video, Keyword, optional=1)
+    if fit is None:
+        return videos.vertical(video)
+    options = {"blur": "blur", **_POSITIONS}
+    if fit.value not in options:
+        raise LangError(f"unknown option :{fit.value}{suggest(fit.value, options, ':')}; "
+                        f"the options are {', '.join(':' + o for o in options)}",
+                        call.args[1].pos)
+    return videos.vertical(video, options[fit.value])
+
+
 @step("mute", "(mute video)")
 def _mute(call):
     (video,) = call.take(Video)

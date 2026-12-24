@@ -9,6 +9,10 @@ from pipeline.timeline import END_TOLERANCE, Caption, ScriptError
 MAX_PARTS = 100
 SLOWEST = 0.1
 CLOSEST = 10
+VERTICAL_SIZE = 1080, 1920
+# Phone apps cover the top and bottom of vertical videos with their own buttons
+# and captions, so text stays out of these shares of the height.
+COVERED_TOP, COVERED_BOTTOM = 0.14, 0.2
 DENOISE_MODES = ("gentle", "strong", "voice")
 
 
@@ -42,6 +46,12 @@ class Zoom:
     video: "Video"
     amount: float
     position: tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Vertical:
+    video: "Video"
+    fit: object  # "blur", or the position to crop towards
 
 
 @dataclass(frozen=True)
@@ -142,6 +152,8 @@ def cut(video, wanted):
     if isinstance(video.made_by, Zoom):
         before = video.made_by
         return zoom(cut(before.video, span), before.amount, before.position)
+    if isinstance(video.made_by, Vertical):
+        return vertical(cut(video.made_by.video, span), video.made_by.fit)
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
@@ -200,6 +212,11 @@ def fade_out(video, length=1.0):
     return replace(video, made_by=FadeOut(video, length))
 
 
+def vertical(video, fit=("center", "center")):
+    width, height = VERTICAL_SIZE
+    return replace(video, width=width, height=height, made_by=Vertical(video, fit))
+
+
 def text(video, words, when=None, animation="pop", position=("bottom", "center"),
          size="default", color=None):
     start, length = 0, video.length
@@ -207,5 +224,8 @@ def text(video, words, when=None, animation="pop", position=("bottom", "center")
         _, start, length = _watched(video, when)
     looks = {"size": size} if color is None else {"size": size, "color": color}
     caption = Caption(start, start + length, 0, words, animation, *position, **looks)
-    sprite = layout(caption, video.width, video.height)
+    margins = None
+    if video.width * VERTICAL_SIZE[1] <= video.height * VERTICAL_SIZE[0]:
+        margins = (round(video.height * COVERED_TOP), round(video.height * COVERED_BOTTOM))
+    sprite = layout(caption, video.width, video.height, margins)
     return replace(video, made_by=Text(video, caption, sprite, start, length))

@@ -115,10 +115,22 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
 | `(slow 0.5)` | half speed, sound included; from `0.1` |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
+| `(vertical)` | 9:16 for Reels, filling the screen; `(vertical :left)` keeps the left side, `(vertical :blur)` the whole picture on a blurred background |
 | `(denoise)` | removes hiss and hum; `(denoise :strong)` removes more, but also quiet details; `(denoise :voice)` keeps only voices |
 | `(mute)` | removes the sound so far; put it before `music` to replace the game sound |
 | `(music "file" 0.5)` | adds music under the game sound; volume `0` to `1` |
 | `(fade-out 1s)` | ends in black and silence |
+
+For a Reel, make it vertical before adding text, so nothing is cropped off:
+
+```clojure
+(def rec (video "recording.mkv"))
+
+(-> rec
+    (cut [04:02 04:09.5])
+    (vertical :blur)
+    (text "Skill issue" [04:05 04:08] :big))
+```
 
 - **Times** are the recording's until you `join`. After that they count from the start of the joined video.
 - **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.

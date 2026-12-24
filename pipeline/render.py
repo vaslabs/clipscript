@@ -98,12 +98,15 @@ def _balanced_wrap(text, font, width):
     return _wrap(text, lambda line: font.getlength(line) <= high)
 
 
-def layout(caption, width, height):
-    """Draws a caption and works out where it rests in the frame."""
+def layout(caption, width, height, margins_y=None):
+    """Draws a caption and works out where it rests in the frame.
+
+    `margins_y` replaces the usual top and bottom margins, in pixels.
+    """
     _check_characters(caption.text)
     margin_x = round(width * MARGIN_X)
-    margin_y = round(min(width, height) * MARGIN_Y)
-    room_x, room_y = width - 2 * margin_x, height - 2 * margin_y
+    top_margin, bottom_margin = margins_y or (round(min(width, height) * MARGIN_Y),) * 2
+    room_x, room_y = width - 2 * margin_x, height - top_margin - bottom_margin
     size = round(min(width, height) * TEXT_SIZE[caption.size])
     while True:
         font, stroke = _font(size), max(1, round(size * 0.09))
@@ -130,6 +133,6 @@ def layout(caption, width, height):
                  stroke_fill=_outline(caption.color))
     x = {"left": margin_x, "center": (width - w) // 2,
          "right": width - margin_x - w}[caption.horizontal]
-    y = {"top": margin_y, "center": (height - h) // 2,
-         "bottom": height - margin_y - h}[caption.vertical]
+    y = {"top": top_margin, "center": (height - h) // 2,
+         "bottom": height - bottom_margin - h}[caption.vertical]
     return Sprite(_draw(lines, (w, h), style), x, y, lines, style)

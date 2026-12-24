@@ -39,7 +39,7 @@ It borrows Clojure's look. It is not Clojure and needs no Java.
 ## Non-goals
 - Loops, conditions, arithmetic, macros, `let`, or running real Clojure.
 - Replacing or changing the `.txt` format, `stage.sh` or `caption.sh`.
-- Vertical reframing, picture-in-picture, transitions between joined parts.
+- Picture-in-picture, transitions between joined parts.
 
 ## Running it
 
@@ -97,6 +97,7 @@ so one video can be used many times.
 | `(slow v factor)` | slow motion; `0.5` is half speed. From 0.1, below 1. Sound slows too, keeping its pitch |
 | `(zoom v amount position?)` | enlarged `amount` times (1 to 10) towards a position, default `:center`; the frame size stays the same |
 | `(text v "words" options...)` | a caption |
+| `(vertical v fit?)` | 1080x1920. Crops to fill, towards a position (default `:center`), or `:blur` for the whole picture on a blurred background. Text on 9:16 videos keeps clear of the areas phone apps cover (added after first use) |
 | `(denoise v mode?)` | less noise: `:gentle` (default), `:strong`, or `:voice`, a speech model that keeps only voices (added after first use) |
 | `(mute v)` | no sound; music added afterwards is heard alone (added after first use) |
 | `(music v "file" volume?)` | a track mixed under the existing sound, from the start of `v`; volume 0 to 1, default 0.5 |

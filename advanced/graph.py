@@ -3,7 +3,8 @@ import re
 from pathlib import Path
 
 from advanced.layers import Layer
-from advanced.video import Denoise, FadeOut, Join, Music, Mute, Slow, Source, Text, Trim, Zoom
+from advanced.video import (Denoise, FadeOut, Join, Music, Mute, Slow, Source, Text,
+                            Trim, Vertical, Zoom)
 from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
 
@@ -15,6 +16,21 @@ def filter_value(text):
     """Escapes a value twice, as ffmpeg reads it once per filter and once per graph."""
     once = re.sub(r"([\\':])", r"\\\1", str(text))
     return re.sub(r"([\\'\[\],;])", r"\\\1", once)
+
+
+def _even(size):
+    """Video formats store color for pairs of pixels, so sizes have to be even."""
+    return max(2, 2 * round(size / 2))
+
+
+def _crop(video, size, position):
+    """A filter that keeps part of a picture, on the given side."""
+    w, h = map(_even, size)
+    share = {"top": 0, "left": 0, "center": 0.5, "bottom": 1, "right": 1}
+    vertical, horizontal = (share[word] for word in position)
+    return (f"crop={w}:{h}:{round((video.width - w) * horizontal)}:"
+            f"{round((video.height - h) * vertical)}")
+
 
 
 # How each kind of noise reduction is done, and how many seconds it delays the
@@ -53,6 +69,7 @@ class Graph:
         """Returns the labels of the video's picture and sound (or None)."""
         draw = {Source: self._source, Trim: self._trim, Join: self._join,
                 Text: self._text, Slow: self._slow, Zoom: self._zoom,
+                Vertical: self._vertical,
                 Mute: self._mute, Denoise: self._denoise,
                 Music: self._music, FadeOut: self._fade_out}
         return draw[type(video.made_by)](video, video.made_by)
@@ -97,15 +114,30 @@ class Graph:
 
     def _zoom(self, video, zoom):
         picture, sound = self.visit(zoom.video)
-        # Video formats store color for pairs of pixels, so keep sizes even.
-        w, h = (max(2, 2 * round(side / zoom.amount / 2))
-                for side in (video.width, video.height))
-        share = {"top": 0, "left": 0, "center": 0.5, "bottom": 1, "right": 1}
-        vertical, horizontal = (share[word] for word in zoom.position)
-        x = round((video.width - w) * horizontal)
-        y = round((video.height - h) * vertical)
-        return self.add([picture], f"crop={w}:{h}:{x}:{y},"
+        size = video.width / zoom.amount, video.height / zoom.amount
+        return self.add([picture], f"{_crop(video, size, zoom.position)},"
                                    f"scale={video.width}:{video.height},setsar=1"), sound
+
+    def _vertical(self, video, vertical):
+        before = vertical.video
+        picture, sound = self.visit(before)
+        w, h = video.width, video.height
+        # The largest part of the picture that has the new shape.
+        fill = (min(before.width, before.height * w / h),
+                min(before.height, before.width * h / w))
+        if vertical.fit != "blur":
+            return self.add([picture], f"{_crop(before, fill, vertical.fit)},"
+                                       f"scale={w}:{h},setsar=1"), sound
+        front, back = self.add([picture], "split", outputs=2)
+        # Blurred while small, which looks the same and is much quicker.
+        back = self.add([back], f"{_crop(before, fill, ('center', 'center'))},"
+                                f"scale={w // 8}:{h // 8},gblur=sigma=5,"
+                                f"scale={w}:{h},setsar=1,"
+                                "colorchannelmixer=rr=0.6:gg=0.6:bb=0.6")
+        whole = min(w / before.width, h / before.height)
+        front = self.add([front], f"scale={_even(before.width * whole)}:"
+                                  f"{_even(before.height * whole)},setsar=1")
+        return self.add([back, front], "overlay=(W-w)/2:(H-h)/2"), sound
 
     def _mute(self, video, mute):
         picture, sound = self.visit(mute.video)
