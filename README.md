@@ -36,6 +36,12 @@ You need `ffmpeg`, Python 3 and Pillow (`pip install -r requirements.txt`).
 
 Your clip is `final.mp4`.
 
+**Changed something?** Run both steps at once:
+
+```bash
+./make-video.sh recording.mkv cuts.txt captions.txt
+```
+
 ## Captions
 
 ```

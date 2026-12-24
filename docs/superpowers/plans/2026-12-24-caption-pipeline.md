@@ -66,6 +66,6 @@ All animation names parse, but text is drawn static until task 3.
 - [x] Implement, pass, commit, stop for review
 
 ### Task 4: One command and README
-**Files:** `make-video.sh`, `README.md`, `examples/cuts.txt`, `examples/captions.txt`
+**Files:** `make-video.sh`, `pipeline/make.py`, `tests/test_make.py`, `README.md` (holds the examples)
 
-- [ ] `./make-video.sh recording cuts.txt captions.txt [output]` runs both steps; end-to-end test; commit, stop for review
+- [x] `./make-video.sh recording cuts.txt captions.txt [output]` runs both steps; end-to-end test; commit, stop for review
