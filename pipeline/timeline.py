@@ -82,7 +82,7 @@ def _parse_options(options):
     return animation, vertical, horizontal
 
 
-def _parse_color(value):
+def parse_color(value):
     if value == "default":
         return DEFAULT_COLOR
     if not _HEX_COLOR.fullmatch(value):
@@ -99,7 +99,7 @@ def _parse_size(value):
     return value
 
 
-_SETTINGS = {"color": _parse_color, "size": _parse_size}
+_SETTINGS = {"color": parse_color, "size": _parse_size}
 
 
 def _parse_style(style):

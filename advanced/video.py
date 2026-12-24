@@ -3,7 +3,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
-from pipeline.timeline import END_TOLERANCE, ScriptError
+from pipeline.render import Sprite, layout
+from pipeline.timeline import END_TOLERANCE, Caption, ScriptError
 
 MAX_PARTS = 100
 
@@ -25,6 +26,15 @@ class Trim:
 @dataclass(frozen=True)
 class Join:
     videos: tuple["Video", ...]
+
+
+@dataclass(frozen=True)
+class Text:
+    video: "Video"
+    caption: Caption  # what it says and how it looks
+    sprite: Sprite    # the drawn text
+    start: float      # seconds as watched, like length
+    length: float
 
 
 @dataclass(frozen=True)
@@ -72,10 +82,15 @@ def recording(path, info):
                  0, info.duration, info.duration, Source(path, 0, info.duration))
 
 
-def cut(video, wanted):
+def _watched(video, wanted):
+    """The checked range, and its start and length in seconds as watched."""
     span = inside(video, wanted)
     start = round(video.position(span.start), 6)
-    length = round(video.position(span.end) - start, 6)
+    return span, start, round(video.position(span.end) - start, 6)
+
+
+def cut(video, wanted):
+    span, start, length = _watched(video, wanted)
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
@@ -94,3 +109,14 @@ def join(videos):
     return replace(videos[0], start=0, end=length, length=length, parts=parts,
                    has_audio=any(video.has_audio for video in videos),
                    made_by=Join(tuple(videos)))
+
+
+def text(video, words, when=None, animation="pop", position=("bottom", "center"),
+         size="default", color=None):
+    start, length = 0, video.length
+    if when is not None:
+        _, start, length = _watched(video, when)
+    looks = {"size": size} if color is None else {"size": size, "color": color}
+    caption = Caption(start, start + length, 0, words, animation, *position, **looks)
+    sprite = layout(caption, video.width, video.height)
+    return replace(video, made_by=Text(video, caption, sprite, start, length))

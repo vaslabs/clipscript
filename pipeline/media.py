@@ -61,16 +61,18 @@ def check_output(output, *inputs):
                           f"not {output}")
 
 
-def encode(args, output, frames=()):
+def encode(args, output, frames=(), pass_fds=()):
     """Runs ffmpeg, feeding it `frames` (bytes) on standard input.
 
+    `pass_fds` are open files that ffmpeg may read as pipe:N.
     `output` is only replaced once encoding has succeeded.
     """
     output = Path(output)
     partial = output.with_name(f".{output.stem}.partial{output.suffix}")
     process = subprocess.Popen(
         ["ffmpeg", "-hide_banner", "-v", "error", "-stats", "-nostdin", "-y",
-         *args, *ENCODING, file_url(partial)], stdin=subprocess.PIPE)
+         *args, *ENCODING, file_url(partial)], stdin=subprocess.PIPE,
+        pass_fds=pass_fds)
     try:
         try:
             for frame in frames:

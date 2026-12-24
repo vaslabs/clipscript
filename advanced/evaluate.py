@@ -8,7 +8,7 @@ from advanced.reader import (Keyword, LangError, Length, List, Node, Number,
                              String, Symbol, Time, Vector)
 from advanced.video import Range, Video
 from pipeline.media import probe
-from pipeline.timeline import ScriptError
+from pipeline.timeline import ANIMATIONS, ScriptError, parse_color
 
 MAX_EVALUATIONS = 10_000
 SPECIAL = ("->", "def", "defn")
@@ -42,6 +42,11 @@ def step(name, usage):
 
 _KINDS = {str: "text", float: "a number", Video: "a video", Range: "a range",
           Time: "a time", Length: "a length", Keyword: "an option"}
+
+
+def suggest(name, known, prefix=""):
+    close = difflib.get_close_matches(name, known, 1)
+    return f", did you mean {prefix}{close[0]}?" if close else ""
 
 
 def kind(value):
@@ -103,6 +108,66 @@ def _join(call):
         return videos.join([arg.value for arg in call.args])
     except ScriptError as error:
         raise LangError(str(error), call.pos) from None
+
+
+_POSITIONS = {
+    "bottom": ("bottom", "center"), "top": ("top", "center"),
+    "center": ("center", "center"), "left": ("center", "left"),
+    "right": ("center", "right"), "top-left": ("top", "left"),
+    "top-right": ("top", "right"), "bottom-left": ("bottom", "left"),
+    "bottom-right": ("bottom", "right")}
+# Each option word, with the setting it belongs to and its value.
+_TEXT_OPTIONS = {
+    **{name: ("position", place) for name, place in _POSITIONS.items()},
+    **{name: ("animation", name) for name in ANIMATIONS},
+    **{name: ("size", name) for name in ("small", "big")}}
+
+
+def _text_option(call, arg):
+    """The setting an option of `text` is for, and its value."""
+    value = arg.value
+    if isinstance(value, Range):
+        return "when", value
+    if isinstance(value, str):
+        try:
+            return "color", parse_color(value.lower())
+        except ScriptError as error:
+            raise LangError(str(error), arg.pos) from None
+    if not isinstance(value, Keyword):
+        raise call.wrong(f"{kind(value)} is not an option of text", arg.pos)
+    if value.value not in _TEXT_OPTIONS:
+        raise LangError(
+            f"unknown option :{value.value}{suggest(value.value, _TEXT_OPTIONS, ':')}; "
+            f"the options are {', '.join(':' + name for name in _TEXT_OPTIONS)}", arg.pos)
+    return _TEXT_OPTIONS[value.value]
+
+
+@step("text", '(text video "words" [01:10 01:15] :bottom :pop :big "#ffd400"), '
+              "where only the words are required")
+def _text(call):
+    if len(call.args) < 2:
+        raise call.wrong("text needs a video and some words", call.pos)
+    video, words, *options = call.args
+    call.check(video, Video)
+    call.check(words, str)
+    if not words.value.strip():
+        raise LangError("the text is empty", words.pos)
+    settings = {}
+    for arg in options:
+        name, value = _text_option(call, arg)
+        if name in settings:
+            label = "time range" if name == "when" else name
+            raise LangError(f"the {label} is given twice", arg.pos)
+        settings[name] = value
+        if name == "when":
+            try:
+                videos.inside(video.value, value)
+            except ScriptError as error:
+                raise LangError(str(error), arg.pos) from None
+    try:
+        return videos.text(video.value, words.value.strip(), **settings)
+    except ScriptError as error:
+        raise LangError(str(error), words.pos) from None
 
 
 class Script:
@@ -189,7 +254,7 @@ class Script:
                 raise LangError(f"{name} is a step, not a value; use it like "
                                 f"({name} ...)", node.pos)
             raise LangError(f"unknown name {name}"
-                            + self._suggest(name, [*params, *self.values]), node.pos)
+                            + suggest(name, [*params, *self.values]), node.pos)
         if isinstance(node, Vector):
             for item in node.value:
                 self._check(item, params)
@@ -227,13 +292,8 @@ class Script:
             raise LangError(f"{name} is not a step, so it can't come right after (",
                             node.pos)
         known = [*sorted(STEPS), *self.functions]
-        raise LangError(f"unknown step {name}" + self._suggest(name, known)
+        raise LangError(f"unknown step {name}" + suggest(name, known)
                         + f"; the steps are {', '.join(known)}", node.pos)
-
-    @staticmethod
-    def _suggest(name, known):
-        close = difflib.get_close_matches(name, known, 1)
-        return f", did you mean {close[0]}?" if close else ""
 
     # Evaluation
 

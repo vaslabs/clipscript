@@ -36,10 +36,10 @@
 - [x] Tests, implement, commit, stop for review
 
 ### Task 2: `text`
-**Files:** `advanced/video.py`, `advanced/graph.py`, `advanced/steps`, tests
+**Files:** `advanced/video.py`, `advanced/graph.py`, `advanced/{evaluate,layers,encode}.py`, `tests/test_clj_text.py`
 
-- [ ] All options in any order; duplicates and out-of-cut ranges rejected; several layers in one encode; matches the `.txt` look
-- [ ] Commit, stop for review
+- [x] All options in any order; duplicates and out-of-cut ranges rejected; several layers in one encode; matches the `.txt` look
+- [x] Commit, stop for review
 
 ### Task 3: `slow`, `zoom`
 - [ ] Clock kept after `slow`; sound length matches picture; order with `text` matters; zoom towards all nine positions

@@ -1,11 +1,12 @@
 """Makes the video a .clj script describes."""
 from pathlib import Path
 
+from advanced.encode import encode_with_layers
 from advanced.evaluate import Script
 from advanced.graph import build
 from advanced.reader import LangError, read
 from advanced.video import show_time
-from pipeline.media import check_output, encode
+from pipeline.media import check_output
 from pipeline.timeline import ScriptError
 
 
@@ -25,7 +26,7 @@ def make(script_path, output):
     except RecursionError:
         raise ScriptError(f"{script_path}: the script is nested too deeply") from None
     maps = ["-map", f"[{picture}]"] + (["-map", f"[{sound}]"] if sound else [])
-    encode([*inputs, "-filter_complex", graph, *maps], output)
+    encode_with_layers([*inputs, "-filter_complex", graph, *maps], output)
     return video
 
 

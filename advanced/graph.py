@@ -1,5 +1,7 @@
 """Turns a video value into the inputs and filters of one ffmpeg command."""
-from advanced.video import Join, Source, Trim
+from advanced.layers import Layer
+from advanced.video import Join, Source, Text, Trim
+from pipeline.caption import OVERLAY, frame_timing
 from pipeline.media import file_url
 
 
@@ -21,18 +23,21 @@ class Graph:
                              + "".join(f"[{label}]" for label in labels))
         return labels if outputs > 1 else labels[0]
 
+    def _input(self, *args):
+        self.inputs += args
+        self._input_count += 1
+        return self._input_count - 1
+
     def visit(self, video):
         """Returns the labels of the video's picture and sound (or None)."""
         return {Source: self._source, Trim: self._trim,
-                Join: self._join}[type(video.made_by)](video, video.made_by)
+                Join: self._join, Text: self._text}[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
         # Every use opens the recording again: sharing one input between uses
         # would make ffmpeg hold everything between them in memory.
-        self.inputs += ["-ss", f"{source.start:.6f}", "-t", f"{source.length:.6f}",
-                        "-i", file_url(source.path)]
-        index = self._input_count
-        self._input_count += 1
+        index = self._input("-ss", f"{source.start:.6f}", "-t", f"{source.length:.6f}",
+                            "-i", file_url(source.path))
         return f"{index}:v:0", f"{index}:a:0" if video.has_audio else None
 
     def _trim(self, video, trim):
@@ -46,6 +51,17 @@ class Graph:
             sound = self.add([sound], f"atrim=start={start:.6f}:end={end:.6f},"
                                       "asetpts=PTS-STARTPTS")
         return picture, sound
+
+    def _text(self, video, text):
+        picture, sound = self.visit(text.video)
+        layer = Layer(text.video, text)
+        # These frames are big and arrive long before they are needed, so
+        # don't let ffmpeg collect many of them.
+        index = self._input(
+            "-thread_queue_size", "2", "-f", "rawvideo", "-pix_fmt", "rgba",
+            "-r", str(video.fps), "-s", f"{video.width}x{video.height}", "-i", layer)
+        moved = self.add([f"{index}:v"], frame_timing(video.fps, layer.first))
+        return self.add([picture, moved], OVERLAY), sound
 
     def _join(self, video, join):
         shape = (video.width, video.height, video.fps)
