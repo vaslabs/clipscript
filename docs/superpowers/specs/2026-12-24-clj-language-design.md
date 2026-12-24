@@ -97,6 +97,7 @@ so one video can be used many times.
 | `(slow v factor)` | slow motion; `0.5` is half speed. From 0.1, below 1. Sound slows too, keeping its pitch |
 | `(zoom v amount position?)` | enlarged `amount` times (1 to 10) towards a position, default `:center`; the frame size stays the same |
 | `(text v "words" options...)` | a caption |
+| `(mute v)` | no sound; music added afterwards is heard alone (added after first use) |
 | `(music v "file" volume?)` | a track mixed under the existing sound, from the start of `v`; volume 0 to 1, default 0.5 |
 | `(fade-out v length?)` | the end fades to black and silence, default `1s` |
 

@@ -53,6 +53,11 @@ class Text:
 
 
 @dataclass(frozen=True)
+class Mute:
+    video: "Video"
+
+
+@dataclass(frozen=True)
 class Music:
     video: "Video"
     path: Path
@@ -123,6 +128,8 @@ def cut(video, wanted):
     # recording itself, so that less of it is read.
     if isinstance(video.made_by, Slow):
         return slow(cut(video.made_by.video, span), video.made_by.factor)
+    if isinstance(video.made_by, Mute):
+        return mute(cut(video.made_by.video, span))
     if isinstance(video.made_by, Zoom):
         before = video.made_by
         return zoom(cut(before.video, span), before.amount, before.position)
@@ -159,6 +166,10 @@ def zoom(video, amount, position=("center", "center")):
         raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
                           "2 makes everything twice as big")
     return replace(video, made_by=Zoom(video, amount, position))
+
+
+def mute(video):
+    return replace(video, has_audio=False, made_by=Mute(video))
 
 
 def music(video, path, volume=0.5):

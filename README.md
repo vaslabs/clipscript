@@ -115,6 +115,7 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
 | `(slow 0.5)` | half speed, sound included; from `0.1` |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
+| `(mute)` | removes the sound so far; put it before `music` to replace the game sound |
 | `(music "file" 0.5)` | adds music under the game sound; volume `0` to `1` |
 | `(fade-out 1s)` | ends in black and silence |
 

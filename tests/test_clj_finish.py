@@ -108,6 +108,31 @@ class FinishVideo(unittest.TestCase):
         self.assertAlmostEqual(probe(self.final).duration, 2, delta=0.05)
         self.assertEqual(len(frames(self.final)), 60)
 
+    def test_mute_replaces_the_game_sound_with_music(self):
+        make_clip(self.dir / "rec.mkv")
+        make_track(self.dir / "track.wav", 9)
+        self.made('(-> (join rec rec) (cut [00:00 00:02]) mute (music "track.wav" 1))')
+        self.assertGreater(loudness(self.final, TRACK, 1), 1000)
+        self.assertLess(loudness(self.final, GAME, 1), 20)
+
+    def test_mute_only_one_part(self):
+        make_clip(self.dir / "rec.mkv")
+        self.made("(join (-> rec (cut [00:00 00:01]) (slow 0.5) mute)\n"
+                  "      (cut rec [00:04 00:05]))")
+        self.assertLess(loudness(self.final, GAME, 1), 20)
+        self.assertGreater(loudness(self.final, GAME, 2.5), 1000)
+        self.assertEqual(len(frames(self.final)), 90)
+
+    def test_mute_order_and_silent_results(self):
+        make_clip(self.dir / "rec.mkv")
+        make_track(self.dir / "track.wav", 9)
+        for script in ('(-> rec (cut [00:00 00:01]) (music "track.wav") mute)',
+                       "(-> rec mute mute (cut [00:00 00:01]) fade-out)"):
+            with self.subTest(script):
+                self.made(script)
+                self.assertFalse(probe(self.final).has_audio)
+                self.assertEqual(len(frames(self.final)), 30)
+
     def test_fade_out_ends_in_black_and_silence(self):
         make_clip(self.dir / "rec.mkv")
         make_track(self.dir / "track.wav", 9)

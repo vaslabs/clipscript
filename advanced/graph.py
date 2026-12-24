@@ -1,6 +1,6 @@
 """Turns a video value into the inputs and filters of one ffmpeg command."""
 from advanced.layers import Layer
-from advanced.video import FadeOut, Join, Music, Slow, Source, Text, Trim, Zoom
+from advanced.video import FadeOut, Join, Music, Mute, Slow, Source, Text, Trim, Zoom
 from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
 
@@ -32,7 +32,7 @@ class Graph:
         """Returns the labels of the video's picture and sound (or None)."""
         draw = {Source: self._source, Trim: self._trim, Join: self._join,
                 Text: self._text, Slow: self._slow, Zoom: self._zoom,
-                Music: self._music, FadeOut: self._fade_out}
+                Mute: self._mute, Music: self._music, FadeOut: self._fade_out}
         return draw[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
@@ -84,6 +84,13 @@ class Graph:
         y = round((video.height - h) * vertical)
         return self.add([picture], f"crop={w}:{h}:{x}:{y},"
                                    f"scale={video.width}:{video.height},setsar=1"), sound
+
+    def _mute(self, video, mute):
+        picture, sound = self.visit(mute.video)
+        if sound:
+            # ffmpeg refuses filter results that nothing uses.
+            self._filters.append(f"[{sound}]anullsink")
+        return picture, None
 
     def _music(self, video, music):
         picture, sound = self.visit(music.video)

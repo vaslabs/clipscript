@@ -151,6 +151,12 @@ def _zoom(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
+@step("mute", "(mute video)")
+def _mute(call):
+    (video,) = call.take(Video)
+    return videos.mute(video)
+
+
 @step("music", '(music video "track.mp3" 0.5), where the volume may be left out')
 def _music(call):
     video, name, volume = call.take(Video, str, float, optional=1)
