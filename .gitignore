@@ -1,0 +1,9 @@
+# Video files are never committed
+*.mkv
+*.mp4
+*.mov
+*.webm
+*.avi
+
+__pycache__/
+*.pyc
