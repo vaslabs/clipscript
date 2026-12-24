@@ -7,7 +7,7 @@ from advanced import video as videos
 from advanced.reader import (Keyword, LangError, Length, List, Node, Number,
                              String, Symbol, Time, Vector)
 from advanced.video import Range, Video
-from pipeline.media import probe
+from pipeline.media import check_sound, probe
 from pipeline.timeline import ANIMATIONS, ScriptError, parse_color
 
 MAX_EVALUATIONS = 10_000
@@ -149,6 +149,32 @@ def _zoom(call):
         return videos.zoom(video, amount, **towards)
     except ScriptError as error:
         raise LangError(str(error), call.args[1].pos) from None
+
+
+@step("music", '(music video "track.mp3" 0.5), where the volume may be left out')
+def _music(call):
+    video, name, volume = call.take(Video, str, float, optional=1)
+    path = call.script.folder / name
+    call.script.files.add(path)
+    try:
+        check_sound(path)
+    except ScriptError as error:
+        raise LangError(str(error), call.args[1].pos) from None
+    if volume is None:
+        return videos.music(video, path)
+    try:
+        return videos.music(video, path, volume)
+    except ScriptError as error:
+        raise LangError(str(error), call.args[2].pos) from None
+
+
+@step("fade-out", "(fade-out video 1s), where the length may be left out")
+def _fade_out(call):
+    video, length = call.take(Video, Length, optional=1)
+    try:
+        return videos.fade_out(video, *([length.value] if length else []))
+    except ScriptError as error:
+        raise LangError(str(error), call.args[-1].pos) from None
 
 
 # Each option word, with the setting it belongs to and its value.

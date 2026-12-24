@@ -1,6 +1,6 @@
 """Turns a video value into the inputs and filters of one ffmpeg command."""
 from advanced.layers import Layer
-from advanced.video import Join, Slow, Source, Text, Trim, Zoom
+from advanced.video import FadeOut, Join, Music, Slow, Source, Text, Trim, Zoom
 from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
 
@@ -31,7 +31,8 @@ class Graph:
     def visit(self, video):
         """Returns the labels of the video's picture and sound (or None)."""
         draw = {Source: self._source, Trim: self._trim, Join: self._join,
-                Text: self._text, Slow: self._slow, Zoom: self._zoom}
+                Text: self._text, Slow: self._slow, Zoom: self._zoom,
+                Music: self._music, FadeOut: self._fade_out}
         return draw[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
@@ -83,6 +84,32 @@ class Graph:
         y = round((video.height - h) * vertical)
         return self.add([picture], f"crop={w}:{h}:{x}:{y},"
                                    f"scale={video.width}:{video.height},setsar=1"), sound
+
+    def _music(self, video, music):
+        picture, sound = self.visit(music.video)
+        index = self._input("-t", f"{video.length:.6f}", "-i", file_url(music.path))
+        # Mono is one center channel (FC), which goes to both sides in full;
+        # ffmpeg's own conversion to stereo would make it quieter.
+        exact = (f"aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC,"
+                 f"apad,atrim=end={video.length:.6f}")
+        track = self.add([f"{index}:a:0"], f"volume={music.volume},{exact}")
+        if not sound:
+            return picture, track
+        sound = self.add([sound], exact)
+        # Adds the two as they are, and only holds back peaks that would distort.
+        return picture, self.add([sound, track], "amix=inputs=2:normalize=0,"
+                                                 "alimiter=limit=0.97:level=0:latency=1")
+
+    def _fade_out(self, video, fade):
+        picture, sound = self.visit(fade.video)
+        start = video.length - fade.length
+        # Done one frame early, so that the last frame is fully black.
+        frame = float(1 / video.fps)
+        picture = self.add([picture], f"fade=t=out:st={start:.6f}:"
+                                      f"d={max(frame, fade.length - frame):.6f}")
+        if sound:
+            sound = self.add([sound], f"afade=t=out:st={start:.6f}:d={fade.length:.6f}")
+        return picture, sound
 
     def _text(self, video, text):
         picture, sound = self.visit(text.video)

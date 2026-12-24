@@ -53,6 +53,19 @@ class Text:
 
 
 @dataclass(frozen=True)
+class Music:
+    video: "Video"
+    path: Path
+    volume: float
+
+
+@dataclass(frozen=True)
+class FadeOut:
+    video: "Video"
+    length: float
+
+
+@dataclass(frozen=True)
 class Video:
     width: int
     height: int
@@ -146,6 +159,21 @@ def zoom(video, amount, position=("center", "center")):
         raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
                           "2 makes everything twice as big")
     return replace(video, made_by=Zoom(video, amount, position))
+
+
+def music(video, path, volume=0.5):
+    if not 0 <= volume <= 1:
+        raise ScriptError("the volume must be between 0 and 1")
+    return replace(video, has_audio=True, made_by=Music(video, path, volume))
+
+
+def fade_out(video, length=1.0):
+    if length <= 0:
+        raise ScriptError("the fade must be longer than 0s")
+    if length > video.length:
+        raise ScriptError(f"the fade is {length:g}s, but the video here is only "
+                          f"{show_time(video.length)} long")
+    return replace(video, made_by=FadeOut(video, length))
 
 
 def text(video, words, when=None, animation="pop", position=("bottom", "center"),

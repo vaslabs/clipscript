@@ -60,7 +60,7 @@ class Evaluate(unittest.TestCase):
 
     def test_names(self):
         self.fails(REC + "(cut reck [00:01 00:02])", "unknown name reck", (2, 6))
-        self.fails(REC + "(cutt rec [00:01 00:02])", "unknown step cutt.*cut\\?.*cut, join", (2, 2))
+        self.fails(REC + "(cutt rec [00:01 00:02])", "unknown step cutt.*cut\\?.*cut, .*join", (2, 2))
         self.fails(REC + "(def rec 1)", "rec is already", (2, 6))
         self.fails("(def cut 1)", "cut is already", (1, 6))
         self.fails("(defn a [join] 1)", "join is already", (1, 10))

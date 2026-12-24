@@ -46,5 +46,5 @@
 - [x] Commit, stop for review
 
 ### Task 4: `music`, `fade-out`, README
-- [ ] Volume, short tracks, silent videos; fade length checks; the design's example runs end to end
-- [ ] Commit, stop for review
+- [x] Volume, short tracks, silent videos; fade length checks; the design's example runs end to end
+- [x] Commit, stop for review

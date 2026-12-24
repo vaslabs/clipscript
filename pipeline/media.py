@@ -51,6 +51,20 @@ def probe(path):
                      any(s["codec_type"] == "audio" for s in streams))
 
 
+def check_sound(path):
+    """Makes sure a file has sound that can be used as music."""
+    if not Path(path).is_file():
+        raise ScriptError(f"music not found: {path}")
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+         "stream=index", "-of", "csv=p=0", file_url(path)],
+        capture_output=True, text=True)
+    if result.returncode:
+        raise ScriptError(f"cannot read music {path}: {result.stderr.strip()}")
+    if not result.stdout.strip():
+        raise ScriptError(f"there is no sound in {path}")
+
+
 def check_output(output, *inputs):
     """Refuses to replace a file being read, or to write to a non-video name."""
     for path in inputs:

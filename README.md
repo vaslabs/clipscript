@@ -2,6 +2,8 @@
 
 Turn a long recording into a short captioned clip by editing one text file.
 
+Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).
+
 ## Quick start
 
 You need `ffmpeg` and Python 3. Everything else is set up in a local `.venv` the first time you run a script.
@@ -63,6 +65,64 @@ Only the time and the text are required:
   ```
   error: clip.txt:2: unknown animation wobble; choose from fade-in, slide-up, ...
   ```
+
+## Advanced: `.clj` scripts
+
+For replays, slow motion, zoom, music and reusable styles. The file extension picks the language:
+
+```bash
+./make-video.sh goal.clj
+```
+
+```clojure
+; goal.clj
+(def rec (video "recording.mkv"))
+
+(-> rec
+    (cut [04:02 04:09.5])
+    (text "Skill issue" [04:05 04:08])
+    (fade-out))
+```
+
+`->` passes the video through each step, top to bottom. Here is a goal with a slow-motion replay:
+
+```clojure
+(def rec (video "recording.mkv"))
+
+; your own reusable step
+(defn punchline [v words when]
+  (text v words when :bottom :bounce :big "#ffd400"))
+
+(-> (join
+      (-> rec
+          (cut [04:02 04:09.5])
+          (punchline "Skill issue" [04:05 04:08]))
+      (-> rec
+          (cut [04:04 04:06])
+          (slow 0.5)
+          (zoom 2 :center)
+          (text "Again." :top-left)))
+    (text "@spherelimina" :top-right :small)
+    (music "track.mp3")
+    (fade-out 1s))
+```
+
+| Step | What it does |
+|---|---|
+| `(video "file")` | opens a recording, looked up next to the script |
+| `(cut [01:10 01:25])` | keeps only that part |
+| `(join a b ...)` | puts videos one after another |
+| `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
+| `(slow 0.5)` | half speed, sound included; from `0.1` |
+| `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
+| `(music "file" 0.5)` | adds music under the game sound; volume `0` to `1` |
+| `(fade-out 1s)` | ends in black and silence |
+
+- **Times** are the recording's until you `join`. After that they count from the start of the joined video.
+- **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.
+- **Positions** are one word: `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right`.
+- **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
+- It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
 ## Step by step
 
