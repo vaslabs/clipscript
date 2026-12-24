@@ -57,20 +57,20 @@ Finish the video first. Then check that the step is ready to share, which sends 
 bash "TOOL/share-extension.sh" --check old-film    # add numpy==2.4.6 etc. if needed
 ```
 
-End your answer by asking: "Shall I propose the new step to the Clipscript project? It
-would show your git name and email." Send it only after a yes. If the user has already
-agreed to this for every step, in their CLAUDE.md for example, that is the yes.
+End your answer by asking: "Shall I propose the new step to the Clipscript project on
+GitHub? It would be public and show your name, GitHub account and git email." Send it only
+after a yes. If the user has already agreed to this for every step, in their CLAUDE.md for
+example, that is the yes.
 
 ```bash
-bash "TOOL/share-extension.sh" old-film                    # if they can push to the project
-bash "TOOL/share-extension.sh" --fork git@gitlab.com:THEIR-NAME/clipscript.git old-film
-bash "TOOL/share-extension.sh" --update old-film           # later changes, while it is open
+bash "TOOL/share-extension.sh" old-film            # opens the pull request
+bash "TOOL/share-extension.sh" --update old-film   # later changes, while it is open
 ```
 
-This runs all tests and opens a merge request with only the extension, its folder and its
-test. Without permission to push, it needs a fork, which the user makes on GitLab.
+This runs all tests and opens a pull request with only the extension, its folder and its
+test. Someone who can't push to the project gets a fork in their own account. It needs
+GitHub's `gh`; if that isn't installed or signed in, ask the user to run `gh auth login`.
 
-Tell the user, with the merge request link it prints. If it says that no link came
-back, give them the branch name and ask them to check GitLab. If it fails because of
-the extension, fix that. If it fails because of access or the network, say so: the step
-keeps working for this user, and the command can be run again later.
+Tell the user, with the link it prints. If it fails because of the extension, fix that. If
+it fails because of access or the network, say so: the step keeps working for this user,
+and the command can be run again later.

@@ -59,6 +59,7 @@ A Claude Code plugin, installed from the GitLab repository.
 The project is now Clipscript, prepared for open source. Because anyone may install it,
 Claude always asks before proposing a step, unless the person has agreed to that in
 their own CLAUDE.md. People who can't push here go through a fork.
+GitHub is the main home, so proposals are pull requests there, made with `gh`.
 
 ## What the trials showed
 Fresh agents got the same requests with and without the skill, on a generated match and

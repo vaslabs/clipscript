@@ -32,13 +32,22 @@ class Share(unittest.TestCase):
         git("init", "-q", "-b", "main", cwd=work)
         git("add", ".", cwd=work)
         git("commit", "-q", "-m", "start", cwd=work)
-        self.remote = self.dir / "remote.git"
-        git("clone", "-q", "--bare", str(work), str(self.remote), cwd=self.dir)
-        git("config", "receive.advertisePushOptions", "true", cwd=self.remote)
-        hook = self.remote / "hooks/post-receive"
-        hook.write_text('#!/bin/sh\ni=0; while [ $i -lt "$GIT_PUSH_OPTION_COUNT" ]; do '
-                        'eval "echo \\"\\$GIT_PUSH_OPTION_$i\\""; i=$((i+1)); done\n')
-        hook.chmod(0o755)
+        self.remote = self.bare(work, "remote.git")
+        # Stands in for GitHub's tool, and writes down what it was asked.
+        self.asked = self.dir / "asked.txt"
+        self.fork = self.dir / "fork.git"
+        tool = self.dir / "bin/gh"
+        tool.parent.mkdir()
+        tool.write_text(f"""#!/bin/sh
+printf '%s\\n' "$*" >> "{self.asked}"
+case "$1 $2" in
+  "api repos/vaslabs/clipscript") echo "${{MAY_PUSH:-true}}" ;;
+  "api user") echo someone ;;
+  "repo fork") [ -d "{self.fork}" ] || git clone -q --bare "{self.remote}" "{self.fork}" ;;
+  "pr create") echo https://github.com/vaslabs/clipscript/pull/7 ;;
+esac
+""")
+        tool.chmod(0o755)
         self.personal = self.dir / "personal"
         (self.personal / "tint").mkdir(parents=True)
         (self.personal / "tint.py").write_text(
@@ -48,13 +57,28 @@ class Share(unittest.TestCase):
         (self.personal / "secret.py").write_text("private")
         (self.personal / "notes.txt").write_text("private")
 
-    def share(self, *args):
+    def bare(self, source, name):
+        git("clone", "-q", "--bare", str(source), str(self.dir / name), cwd=self.dir)
+        return self.dir / name
+
+    def requests(self):
+        asked = self.asked.read_text() if self.asked.exists() else ""
+        return asked.count("pr create")
+
+    def share(self, *args, **settings):
         return subprocess.run(
             [ROOT / "share-extension.sh", *args], cwd=self.dir, capture_output=True, text=True,
             env={**os.environ, "CLIPSCRIPT_EXTENSIONS": str(self.personal),
-                 "CLIPSCRIPT_REPOSITORY": str(self.remote), "GIT_AUTHOR_NAME": "T",
-                 "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "T",
-                 "GIT_COMMITTER_EMAIL": "t@example.org"}, timeout=60)
+                 "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
+                 # Sends what is meant for GitHub to the folders of this test.
+                 "GIT_CONFIG_COUNT": "2",
+                 "GIT_CONFIG_KEY_0": f"url.{self.remote}.insteadOf",
+                 "GIT_CONFIG_VALUE_0": "https://github.com/vaslabs/clipscript.git",
+                 "GIT_CONFIG_KEY_1": f"url.{self.fork}.insteadOf",
+                 "GIT_CONFIG_VALUE_1": "https://github.com/someone/clipscript.git",
+                 "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.org",
+                 "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.org",
+                 **settings}, timeout=60)
 
     def branches(self):
         return git("branch", "--format=%(refname:short)", cwd=self.remote).split()
@@ -66,7 +90,7 @@ class Share(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(self.branches(), ["main"])
 
-    def test_opens_a_merge_request_with_only_its_own_files(self):
+    def test_opens_a_pull_request_with_only_its_own_files(self):
         result = self.share("tint", "six==1.17.0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(self.branches()), ["extension/tint", "main"])
@@ -75,15 +99,19 @@ class Share(unittest.TestCase):
                                    "requirements.txt", "tests/test_ext_tint.py"])
         self.assertEqual(git("show", "extension/tint:requirements.txt", cwd=self.remote),
                          "pillow>=12,<13\nsix==1.17.0\n")
-        for text in ("merge_request.create", "merge_request.target=main",
+        asked = self.asked.read_text()
+        for text in ("--repo vaslabs/clipscript", "--base main", "--head extension/tint",
                      "Makes everything green.", "Lib (MIT), https://example.org/lib"):
-            self.assertIn(text, result.stdout + result.stderr)
+            self.assertIn(text, asked)
+        self.assertNotIn("repo fork", asked)
+        self.assertIn("https://github.com/vaslabs/clipscript/pull/7", result.stdout)
 
     def test_check_only_sends_nothing(self):
         result = self.share("--check", "tint")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("extensions/tint.py", result.stdout)
         self.assertEqual(self.branches(), ["main"])
+        self.assertFalse(self.asked.exists())  # so it needs no account
 
     def test_refusals(self):
         self.assert_fails("no extension", "nope")
@@ -111,36 +139,32 @@ class Share(unittest.TestCase):
                          .count("six"), 1)
         self.assertEqual(git("rev-list", "--count", "main..extension/tint",
                              cwd=self.remote).strip(), "2")
-        self.assertNotIn("merge_request.create", result.stdout)
+        self.assertEqual(self.requests(), 1)
 
-    def test_through_a_fork(self):
-        fork = self.dir / "fork.git"
-        git("clone", "-q", "--bare", str(self.remote), str(fork), cwd=self.dir)
-        git("config", "receive.advertisePushOptions", "true", cwd=fork)
-        hook = fork / "hooks/post-receive"
-        hook.write_text((self.remote / "hooks/post-receive").read_text())
-        hook.chmod(0o755)
+    def test_without_access_it_goes_through_a_fork(self):
+        self.bare(self.remote, "fork.git")
         # The project has moved on since it was forked.
         (self.dir / "work/news.txt").write_text("new")
         git("add", ".", cwd=self.dir / "work")
         git("commit", "-q", "-m", "news", cwd=self.dir / "work")
         git("push", "-q", str(self.remote), "main", cwd=self.dir / "work")
 
-        result = self.share("--fork", str(fork), "tint")
+        result = self.share("tint", MAY_PUSH="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.branches(), ["main"])
-        self.assertIn("extension/tint", git("branch", "--list", cwd=fork) +
-                      git("branch", "--format=%(refname:short)", cwd=fork))
-        self.assertIn("merge_request.target_project=vaslabs-ltd/clipscript", result.stdout)
-        self.assertEqual(git("show", "extension/tint:news.txt", cwd=fork), "new")
+        self.assertEqual(git("show", "extension/tint:news.txt", cwd=self.fork), "new")
+        self.assertIn("--head someone:extension/tint", self.asked.read_text())
         with open(self.personal / "tint.py", "a") as file:
             file.write("# better\n")
-        result = self.share("--fork", str(fork), "--update", "tint")
+        result = self.share("--update", "tint", MAY_PUSH="false")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("# better", git("show", "extension/tint:extensions/tint.py", cwd=fork))
+        self.assertIn("# better",
+                      git("show", "extension/tint:extensions/tint.py", cwd=self.fork))
+        self.assertEqual(self.requests(), 1)
 
-    def test_says_when_no_link_came_back(self):
-        self.assertIn("No link", self.share("tint").stdout)
+    def test_without_the_github_tool(self):
+        (self.dir / "bin/gh").write_text("#!/bin/sh\necho 'run: gh auth login' >&2; exit 4\n")
+        self.assert_fails("gh auth login", "tint")
 
     def test_already_shared_or_proposed(self):
         self.assertEqual(self.share("tint").returncode, 0)

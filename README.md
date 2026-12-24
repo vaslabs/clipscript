@@ -35,7 +35,7 @@ All times are the ones you see while watching the recording. Reorder, trim or re
 Install it once, in a terminal:
 
 ```bash
-claude plugin marketplace add https://gitlab.com/vaslabs-ltd/clipscript.git
+claude plugin marketplace add vaslabs/clipscript
 claude plugin install clipscript@vaslabs
 ```
 
@@ -212,18 +212,19 @@ Prefer to cut first and add text later? Use two files. Here, caption times are f
 
 ## Contributing
 
-New steps are welcome. Write it with its test in `~/.config/clipscript/extensions/`, make a fork on GitLab, then:
+New steps are welcome. Write it with its test in `~/.config/clipscript/extensions/`. You need [`gh`](https://cli.github.com), signed in with `gh auth login`. Then:
 
 ```bash
-./share-extension.sh --check old-film                                      # sends nothing
-./share-extension.sh --fork git@gitlab.com:you/clipscript.git old-film     # opens a merge request
+./share-extension.sh --check old-film     # runs all tests, sends nothing
+./share-extension.sh old-film             # opens a pull request, through your own fork if needed
+./share-extension.sh --update old-film    # adds later changes to it
 ```
 
 - The request shows your git name and email.
 - Every extension is code that runs on other people's machines, so each one is reviewed before it's merged.
-- Work in the Vaslabs team? Leave out `--fork`. To let Claude propose steps without asking, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the merge request without asking me."
+- To let Claude propose steps without asking, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the pull request without asking me."
 
-`./test.sh` runs the tests. GitLab and GitHub also run them on every push.
+`./test.sh` runs the tests. GitHub also runs them on every push.
 
 ## Licence
 

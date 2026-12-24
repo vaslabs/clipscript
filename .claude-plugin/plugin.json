@@ -3,5 +3,5 @@
   "description": "Edit videos by asking: cuts, captions, slow motion, zoom, vertical video, music and more, with a shared set of steps that grows.",
   "author": { "name": "Vasilis Nicolaou" },
   "license": "MIT",
-  "repository": "https://gitlab.com/vaslabs-ltd/clipscript"
+  "repository": "https://github.com/vaslabs/clipscript"
 }

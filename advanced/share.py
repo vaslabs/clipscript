@@ -1,30 +1,64 @@
-"""Proposes a personal extension to everyone, as a merge request.
+"""Proposes a personal extension to everyone, as a pull request on GitHub.
 
 Only the extension's own files are sent, and only if all tests pass with it.
 """
 import argparse
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from advanced.extension import find, personal_folder
 from pipeline.timeline import ScriptError
 
-PROJECT = "vaslabs-ltd/clipscript"
-REPOSITORY = f"git@gitlab.com:{PROJECT}.git"
+PROJECT = "vaslabs/clipscript"
+REPOSITORY = f"https://github.com/{PROJECT}.git"
+
+
+def _run(*command, cwd=None):
+    try:
+        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True,
+                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except FileNotFoundError:
+        raise ScriptError(f"{command[0]} is not installed"
+                          + ("; get it from https://cli.github.com, then run: gh auth login"
+                             if command[0] == "gh" else "")) from None
+    if result.returncode:
+        raise ScriptError(f"{' '.join(command[:2])} failed: {result.stderr.strip()}")
+    return result.stdout
 
 
 def _git(*args, cwd=None):
-    result = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True,
-                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-    if result.returncode:
-        raise ScriptError(f"git {args[0]} failed: {result.stderr.strip()}")
-    return result.stdout or result.stderr
+    return _run("git", *args, cwd=cwd)
+
+
+def _github(*args, cwd=None):
+    """git, signed in to GitHub the way gh is."""
+    return _git("-c", "credential.https://github.com.helper=!gh auth git-credential",
+                *args, cwd=cwd)
+
+
+def _place_to_push():
+    """Where this person can push: the address, and the owner's name if it is a fork."""
+    if _run("gh", "api", f"repos/{PROJECT}", "--jq", ".permissions.push").strip() == "true":
+        return REPOSITORY, None
+    _run("gh", "repo", "fork", PROJECT, "--clone=false")  # does nothing if there is one
+    owner = _run("gh", "api", "user", "--jq", ".login").strip()
+    return f"https://github.com/{owner}/{PROJECT.split('/')[1]}.git", owner
+
+
+def _push(target, branch, clone, attempts):
+    for left in reversed(range(attempts)):
+        try:
+            return _github("push", "-q", target, branch, cwd=clone)
+        except ScriptError:
+            if not left:
+                raise
+            time.sleep(3)  # GitHub needs a moment to make a new fork
 
 
 def _description(name):
@@ -50,7 +84,7 @@ def _run_tests(clone, empty):
                                   f"{(result.stdout + result.stderr)[-3000:]}")
 
 
-def share(name, requirements, check_only=False, update=False, fork=None):
+def share(name, requirements, check_only=False, update=False):
     stem, folder = name.replace("-", "_"), personal_folder()
     _, usage, about, example, uses = _description(name)
     source, test, extra = (folder / f"{stem}.py", folder / f"test_ext_{stem}.py", folder / stem)
@@ -58,25 +92,25 @@ def share(name, requirements, check_only=False, update=False, fork=None):
         raise ScriptError(f"there is no extension {name} in {folder}")
     if not test.is_file():
         raise ScriptError(f"write a test for it first, as {test}")
-    repository = os.environ.get("CLIPSCRIPT_REPOSITORY", REPOSITORY)
-    branch = f"extension/{name}"
-    target = fork or repository  # where the branch goes; the request is always to ours
-    proposed = bool(_git("ls-remote", "--heads", target, f"refs/heads/{branch}").strip())
-    if proposed and not update:
-        raise ScriptError(f"{name} is already proposed, on the branch {branch}. If that "
-                          "one is yours, add your changes to it with --update")
-    if update and not proposed:
-        raise ScriptError(f"{name} is not proposed yet, so there is nothing to update")
+    branch, target, owner = f"extension/{name}", REPOSITORY, None
+    if not check_only:
+        target, owner = _place_to_push()
+        proposed = bool(_github("ls-remote", "--heads", target,
+                                f"refs/heads/{branch}").strip())
+        if proposed and not update:
+            raise ScriptError(f"{name} is already proposed, on the branch {branch}. If that "
+                              "one is yours, add your changes to it with --update")
+        if update and not proposed:
+            raise ScriptError(f"{name} is not proposed yet, so there is nothing to update")
 
     with tempfile.TemporaryDirectory() as temporary:
         clone, empty = Path(temporary) / "clone", Path(temporary) / "empty"
         empty.mkdir()
-        _git("clone", "-q", "--no-local", "--branch", "main", repository,
-             str(clone))
+        _github("clone", "-q", "--no-local", "--branch", "main", REPOSITORY, str(clone))
         if (clone / f"extensions/{stem}.py").exists():
             raise ScriptError(f"{name} is already shared with everyone")
-        if update:
-            _git("fetch", "-q", target, branch, cwd=clone)
+        if update and not check_only:
+            _github("fetch", "-q", target, branch, cwd=clone)
             _git("checkout", "-q", "-b", branch, "FETCH_HEAD", cwd=clone)
         else:
             _git("checkout", "-q", "-b", branch, cwd=clone)
@@ -112,20 +146,16 @@ def share(name, requirements, check_only=False, update=False, fork=None):
                          + (f", approved: {u.approved}" if u.approved else "") for u in uses)
         _git("commit", "-q", "-m",
              f"{'Update' if update else 'Add'} the {name} step\n\n{about}", cwd=clone)
-        # Push options can't contain line breaks, and GitLab shows this as Markdown.
-        description = " <br> ".join((about, f"`{usage}`", f"Example: `{example}`",
-                                     f"Uses: {used or 'nothing from elsewhere'}"))
-        options = [] if update else [
-            "-o", "merge_request.create", "-o", "merge_request.target=main",
-            *(("-o", f"merge_request.target_project={PROJECT}") if fork else ()),
-            "-o", f"merge_request.title=Add the {name} step",
-            "-o", f"merge_request.description={' '.join(description.split())}"]
-        answer = _git("push", *options, target, branch, cwd=clone)
-        print(answer.strip())
-        print(f"{'Updated' if update else 'Proposed'} {name} on the branch {branch}.")
-        link = re.search(r"https?://\S+/merge_requests/\d+", answer)
-        print(f"Merge request: {link[0]}" if link else
-              "No link to a merge request came back, so check on GitLab that it was opened.")
+        _push(target, branch, clone, attempts=5 if owner else 1)
+        if update:
+            print(f"Updated {name}. Its pull request shows the changes.")
+            return
+        link = _run("gh", "pr", "create", "--repo", PROJECT, "--base", "main",
+                    "--head", f"{owner}:{branch}" if owner else branch,
+                    "--title", f"Add the {name} step", "--body",
+                    f"{about}\n\n`{usage}`\n\nExample: `{example}`\n\n"
+                    f"Uses: {used or 'nothing from elsewhere'}", cwd=clone).strip()
+        print(f"Proposed {name}: {link}")
 
 
 def main():
@@ -136,12 +166,9 @@ def main():
     parser.add_argument("--check", action="store_true", help="do everything but send it")
     parser.add_argument("--update", action="store_true",
                         help="add your changes to a proposal that is still open")
-    parser.add_argument("--fork", metavar="ADDRESS",
-                        help="your own copy of the project on GitLab, such as "
-                             "git@gitlab.com:you/clipscript.git, if you can't push to ours")
     args = parser.parse_args()
     try:
-        share(args.name, args.requirements, args.check, args.update, args.fork)
+        share(args.name, args.requirements, args.check, args.update)
     except ScriptError as error:
         sys.exit(f"error: {error}")
 
