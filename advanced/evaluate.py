@@ -157,6 +157,19 @@ def _mute(call):
     return videos.mute(video)
 
 
+@step("denoise", "(denoise video :strong), where :strong may be :voice or left out")
+def _denoise(call):
+    video, mode = call.take(Video, Keyword, optional=1)
+    if mode is None:
+        return videos.denoise(video)
+    if mode.value not in videos.DENOISE_MODES:
+        raise LangError(
+            f"unknown option :{mode.value}{suggest(mode.value, videos.DENOISE_MODES, ':')}; "
+            f"the options are {', '.join(':' + m for m in videos.DENOISE_MODES)}",
+            call.args[1].pos)
+    return videos.denoise(video, mode.value)
+
+
 @step("music", '(music video "track.mp3" 0.5), where the volume may be left out')
 def _music(call):
     video, name, volume = call.take(Video, str, float, optional=1)

@@ -1,8 +1,29 @@
 """Turns a video value into the inputs and filters of one ffmpeg command."""
+import re
+from pathlib import Path
+
 from advanced.layers import Layer
-from advanced.video import FadeOut, Join, Music, Mute, Slow, Source, Text, Trim, Zoom
+from advanced.video import Denoise, FadeOut, Join, Music, Mute, Slow, Source, Text, Trim, Zoom
 from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
+
+VOICE_MODEL = (Path(__file__).resolve().parent.parent
+               / "assets/models/leavened-quisling.rnnn")
+
+
+def filter_value(text):
+    """Escapes a value twice, as ffmpeg reads it once per filter and once per graph."""
+    once = re.sub(r"([\\':])", r"\\\1", str(text))
+    return re.sub(r"([\\'\[\],;])", r"\\\1", once)
+
+
+# How each kind of noise reduction is done, and how many seconds it delays the
+# sound at 48 kHz (measured). For afftdn, nr is how much to remove in dB, and nf
+# is how loud the noise may be; its default of -50 leaves most hiss in place, and
+# a higher one takes quiet details along with the noise.
+DENOISERS = {"gentle": ("afftdn=nr=12:nf=-35", 0.025),
+             "strong": ("afftdn=nr=24:nf=-25", 0.025),
+             "voice": (f"arnndn=m={filter_value(VOICE_MODEL)}", 0.01)}
 
 
 class Graph:
@@ -32,7 +53,8 @@ class Graph:
         """Returns the labels of the video's picture and sound (or None)."""
         draw = {Source: self._source, Trim: self._trim, Join: self._join,
                 Text: self._text, Slow: self._slow, Zoom: self._zoom,
-                Mute: self._mute, Music: self._music, FadeOut: self._fade_out}
+                Mute: self._mute, Denoise: self._denoise,
+                Music: self._music, FadeOut: self._fade_out}
         return draw[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
@@ -91,6 +113,16 @@ class Graph:
             # ffmpeg refuses filter results that nothing uses.
             self._filters.append(f"[{sound}]anullsink")
         return picture, None
+
+    def _denoise(self, video, denoise):
+        picture, sound = self.visit(denoise.video)
+        if sound:
+            how, delay = DENOISERS[denoise.mode]
+            # Padded first, so that taking the delay out doesn't lose the end.
+            sound = self.add([sound], f"aresample=48000,apad=pad_dur=0.1,{how},"
+                                      f"atrim=start={delay},asetpts=PTS-STARTPTS,"
+                                      f"apad,atrim=end={video.length:.6f}")
+        return picture, sound
 
     def _music(self, video, music):
         picture, sound = self.visit(music.video)

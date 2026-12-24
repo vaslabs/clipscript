@@ -9,6 +9,7 @@ from pipeline.timeline import END_TOLERANCE, Caption, ScriptError
 MAX_PARTS = 100
 SLOWEST = 0.1
 CLOSEST = 10
+DENOISE_MODES = ("gentle", "strong", "voice")
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,12 @@ class Text:
 @dataclass(frozen=True)
 class Mute:
     video: "Video"
+
+
+@dataclass(frozen=True)
+class Denoise:
+    video: "Video"
+    mode: str  # one of DENOISE_MODES
 
 
 @dataclass(frozen=True)
@@ -130,6 +137,8 @@ def cut(video, wanted):
         return slow(cut(video.made_by.video, span), video.made_by.factor)
     if isinstance(video.made_by, Mute):
         return mute(cut(video.made_by.video, span))
+    if isinstance(video.made_by, Denoise):
+        return denoise(cut(video.made_by.video, span), video.made_by.mode)
     if isinstance(video.made_by, Zoom):
         before = video.made_by
         return zoom(cut(before.video, span), before.amount, before.position)
@@ -170,6 +179,10 @@ def zoom(video, amount, position=("center", "center")):
 
 def mute(video):
     return replace(video, has_audio=False, made_by=Mute(video))
+
+
+def denoise(video, mode="gentle"):
+    return replace(video, made_by=Denoise(video, mode))
 
 
 def music(video, path, volume=0.5):
