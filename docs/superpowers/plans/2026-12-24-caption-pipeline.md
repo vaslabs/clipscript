@@ -47,8 +47,8 @@
 
 All animation names parse, but text is drawn static until task 3.
 
-- [ ] Tests: all nine positions land in the right ninth of the frame; text shows only within its range; long text stays in frame; sound is kept
-- [ ] Implement, pass, commit, stop for review
+- [x] Tests: all nine positions land in the right ninth of the frame; text shows only within its range; long text stays in frame; sound is kept
+- [x] Implement, pass, commit, stop for review
 
 ### Task 3: Animations
 **Files:** `pipeline/animate.py`, `pipeline/caption.py`, `tests/test_animate.py`

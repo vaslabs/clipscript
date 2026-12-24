@@ -8,6 +8,12 @@ END_TOLERANCE = 0.05
 
 _TIME = r"(?:(\d+):)?(\d+):(\d{1,2}(?:\.\d+)?)"
 _RANGE = re.compile(rf"\[\s*{_TIME}\s*-\s*{_TIME}\s*\]")
+_CAPTION = re.compile(r'(\[[^\]]*\])\s*->\s*(?:([^"]*?)\s*->\s*)?"(.*)"')
+
+ANIMATIONS = ("fade-in", "slide-up", "slide-down", "slide-left", "slide-right",
+              "pop", "bounce", "typewriter", "none")
+VERTICAL = ("bottom", "top", "center")
+HORIZONTAL = ("center", "left", "right")
 
 
 class ScriptError(Exception):
@@ -19,6 +25,14 @@ class Range:
     start: float
     end: float
     line: int
+
+
+@dataclass(frozen=True)
+class Caption(Range):
+    text: str
+    animation: str
+    vertical: str
+    horizontal: str
 
 
 def _seconds(hours, minutes, seconds):
@@ -43,22 +57,61 @@ def parse_range(text):
     return start, end
 
 
-def parse_cuts(path):
+def _parse_options(options):
+    words = options.lower().split()
+    animation, vertical, horizontal = "pop", "bottom", "center"
+    if words and words[0] not in VERTICAL + HORIZONTAL:
+        animation = words.pop(0)
+        if animation not in ANIMATIONS:
+            raise ScriptError(f"unknown animation {animation}; "
+                              f"choose from {', '.join(ANIMATIONS)}")
+    if words:
+        if (len(words) != 2 or words[0] not in VERTICAL
+                or words[1] not in HORIZONTAL):
+            raise ScriptError(
+                f"unknown position {' '.join(words)}; use bottom, top or center, "
+                "then center, left or right, for example: bottom center")
+        vertical, horizontal = words
+    return animation, vertical, horizontal
+
+
+def _parse_caption(text, line):
+    match = _CAPTION.fullmatch(text.strip())
+    if not match:
+        raise ScriptError('expected [00:02-00:05] -> "text" or '
+                          '[00:02-00:05] -> fade-in bottom center -> "text"')
+    time_range, options, words = match.groups()
+    start, end = parse_range(time_range)
+    if not words.strip():
+        raise ScriptError("the caption text is empty")
+    return Caption(start, end, line, words.strip(), *_parse_options(options or ""))
+
+
+def _parse_lines(path, parse):
+    """Calls parse(text, line_number) for each line that isn't blank or a comment."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as error:
         raise ScriptError(f"cannot read {path}: {error}") from error
-    ranges = []
+    items = []
     for number, line in enumerate(lines, 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         try:
-            ranges.append(Range(*parse_range(line), number))
+            items.append(parse(line, number))
         except ScriptError as error:
             raise ScriptError(f"{path}:{number}: {error}") from None
-    if not ranges:
+    if not items:
         raise ScriptError(f"{path}: no time ranges found")
-    return ranges
+    return items
+
+
+def parse_cuts(path):
+    return _parse_lines(path, lambda text, line: Range(*parse_range(text), line))
+
+
+def parse_captions(path):
+    return _parse_lines(path, _parse_caption)
 
 
 def check_within(ranges, duration, path):

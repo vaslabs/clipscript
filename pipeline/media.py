@@ -54,16 +54,28 @@ def check_output(output, *inputs):
             raise ScriptError(f"refusing to overwrite input file {path}")
 
 
-def encode(args, output):
-    """Runs ffmpeg; `output` is only replaced once encoding has succeeded."""
+def encode(args, output, frames=()):
+    """Runs ffmpeg, feeding it `frames` (bytes) on standard input.
+
+    `output` is only replaced once encoding has succeeded.
+    """
     output = Path(output)
     partial = output.with_name(f".{output.stem}.partial{output.suffix}")
+    process = subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-v", "error", "-stats", "-nostdin", "-y",
+         *args, *ENCODING, file_url(partial)], stdin=subprocess.PIPE)
     try:
-        result = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-v", "error", "-stats", "-nostdin", "-y",
-             *args, *ENCODING, file_url(partial)])
-        if result.returncode:
+        try:
+            for frame in frames:
+                process.stdin.write(frame)
+            process.stdin.close()
+        except BrokenPipeError:
+            pass  # ffmpeg stopped reading; its exit status says why
+        if process.wait():
             raise ScriptError(f"ffmpeg failed while writing {output}")
         os.replace(partial, output)
     finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
         partial.unlink(missing_ok=True)
