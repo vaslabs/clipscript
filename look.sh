@@ -3,4 +3,4 @@
 # Stills with their times on them, in one picture.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$here/run-python.sh" -m pipeline.look "$@"
+exec bash "$here/run-python.sh" -m pipeline.look "$@"

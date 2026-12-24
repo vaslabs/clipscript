@@ -1,0 +1,11 @@
+{
+  "name": "vaslabs",
+  "owner": { "name": "vaslabs" },
+  "plugins": [
+    {
+      "name": "instagrammer",
+      "source": "./",
+      "description": "Edit videos by asking Claude."
+    }
+  ]
+}

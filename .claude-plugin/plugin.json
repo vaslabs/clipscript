@@ -1,0 +1,6 @@
+{
+  "name": "instagrammer",
+  "description": "Edit videos by asking: cuts, captions, slow motion, zoom, vertical video, music and more, with a shared set of steps that grows.",
+  "author": { "name": "vaslabs" },
+  "repository": "https://gitlab.com/vaslabs-ltd/instagrammer"
+}

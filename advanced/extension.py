@@ -51,7 +51,8 @@ def filtered(video, picture=None, sound=None, steady=False):
     calls graph.input and graph.add and returns the new label. The size, frame rate
     and length must stay the same.
 
-    `steady` means the filter does the same at every moment. A later cut then reads
+    `steady` means the filter does the same at every moment; random grain counts,
+    as no moment is special. A later cut then reads
     only what it needs of the recording. Leave it out for anything that depends on
     time, such as a fade.
     """
@@ -93,6 +94,8 @@ def find():
     seen = set()
     for folder in (SHARED, personal_folder()):
         for path in sorted(folder.glob("[!_]*.py")):
+            if path.stem.startswith("test_"):
+                continue
             name = path.stem.replace("_", "-")
             if name in seen:
                 continue  # the shared one, once merged, replaces a personal copy

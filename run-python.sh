@@ -8,6 +8,10 @@ venv="$here/.venv"
 fail() { echo "error: $*" >&2; exit 1; }
 
 command -v python3 >/dev/null || fail "Python 3 is not installed"
+# Python would otherwise prefer files in the folder the user is in over our own.
+export PYTHONSAFEPATH=1
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \
+    || fail "Python 3.11 or newer is needed, but this is $(python3 --version)"
 command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null \
     || fail "ffmpeg is not installed"
 

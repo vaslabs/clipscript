@@ -59,6 +59,13 @@ def show_time(seconds):
     return f"{int(minutes):02d}:{rest:05.2f}".rstrip("0").rstrip(".")
 
 
+def parse_time(text):
+    match = re.fullmatch(_TIME, text.strip())
+    if not match:
+        raise ScriptError(f"expected a time like 00:02.5, got: {text.strip()}")
+    return _seconds(*match.groups())
+
+
 def parse_range(text):
     match = _RANGE.fullmatch(text.strip())
     if not match:

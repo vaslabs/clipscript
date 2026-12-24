@@ -1,4 +1,7 @@
-"""Makes one picture of stills from a video, each with its time on it."""
+"""Makes one picture of stills from a video, each with its time above it.
+
+Given a single time, it makes one still in the video's full size.
+"""
 import argparse
 import io
 import subprocess
@@ -10,10 +13,11 @@ from PIL import Image, ImageDraw, ImageFont
 
 from pipeline.media import describe, file_url, probe
 from pipeline.render import FONT
-from pipeline.timeline import Range, ScriptError, check_within, parse_range, show_time
+from pipeline.timeline import Range, ScriptError, check_within, parse_range, parse_time, show_time
 
 COLUMNS = ROWS = 4
-CELL = 384  # the longer side of each still, so a sheet is at most 1536 pixels
+CELL = 384   # each still with its time fits in this, so a sheet is at most 1536 pixels
+STRIP = 34   # for the time, above the still so that it never hides a corner of it
 
 
 def still_times(start, end):
@@ -22,11 +26,11 @@ def still_times(start, end):
     return [int((start + (end - start) * i / count) * 100) / 100 for i in range(count)]
 
 
-def _still(path, time):
+def _still(path, time, size=f"scale={CELL}:{CELL - STRIP}:force_original_aspect_ratio=decrease"):
     # Jumping to each time keeps this quick, however long the recording is.
     result = subprocess.run(
         ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{time:.2f}", "-i", file_url(path),
-         "-frames:v", "1", "-vf", f"scale={CELL}:{CELL}:force_original_aspect_ratio=decrease",
+         "-frames:v", "1", "-vf", size,
          "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True)
     if result.returncode or not result.stdout:
         return None
@@ -41,29 +45,46 @@ def look(path, start, end, output):
     width, height = next((s.size for s in stills if s), (0, 0))
     if not width:
         raise ScriptError(f"could not read any picture from {path}")
-    sheet = Image.new("RGB", (COLUMNS * width, ROWS * height))
+    sheet = Image.new("RGB", (COLUMNS * width, ROWS * (height + STRIP)))
     draw = ImageDraw.Draw(sheet)
-    font = ImageFont.truetype(str(FONT), max(16, min(width, height) // 9))
+    font = ImageFont.truetype(str(FONT), 22)
     for i, (time, still) in enumerate(zip(times, stills)):
-        x, y = i % COLUMNS * width, i // COLUMNS * height
+        x, y = i % COLUMNS * width, i // COLUMNS * (height + STRIP)
         if still:
-            sheet.paste(still, (x, y))
-        draw.text((x + 6, y + 4), show_time(time), font=font, fill="white",
-                  stroke_width=3, stroke_fill="black")
+            sheet.paste(still, (x, y + STRIP))
+        draw.text((x + 6, y + STRIP // 2), show_time(time), font=font, fill="white",
+                  anchor="lm")
     sheet.save(output, quality=88)
     return times
+
+
+def look_once(path, time, output):
+    still = _still(path, time, "null")
+    if not still:
+        raise ScriptError(f"could not read a picture at {show_time(time)} from {path}")
+    still.save(output, quality=92)
 
 
 def main():
     parser = argparse.ArgumentParser(prog="look.sh", description=__doc__)
     parser.add_argument("video")
-    parser.add_argument("part", nargs="?", help="only this part, such as 00:10-00:20")
+    parser.add_argument("part", nargs="?", help="only this part, such as 00:10-00:20, or one time, "
+                             "such as 00:12.5, for a single full-size still")
     parser.add_argument("-o", "--output", default="look.jpg")
     args = parser.parse_args()
     try:
         if Path(args.output).suffix.lower() not in (".jpg", ".png"):
             raise ScriptError(f"the output must be a .jpg or .png file, not {args.output}")
         info = probe(args.video)
+        if args.part and "-" not in args.part:
+            time = parse_time(args.part.strip("[]"))
+            if time >= info.duration:
+                raise ScriptError(f"{show_time(time)} is past the end of {args.video}, "
+                                  f"which is {show_time(info.duration)} long")
+            look_once(args.video, time, args.output)
+            print(f"{args.video}: {describe(info)}")
+            print(f"{args.output} shows {show_time(time)}")
+            return
         start, end = 0, info.duration
         if args.part:
             start, end = parse_range(f"[{args.part.strip('[]')}]")

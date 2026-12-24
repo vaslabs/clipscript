@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -90,8 +91,9 @@ def encode(args, output, frames=(), pass_fds=()):
     """
     output = Path(output)
     partial = output.with_name(f".{output.stem}.partial{output.suffix}")
+    progress = ["-stats"] if sys.stderr.isatty() else []
     process = subprocess.Popen(
-        ["ffmpeg", "-hide_banner", "-v", "error", "-stats", "-nostdin", "-y",
+        ["ffmpeg", "-hide_banner", "-v", "error", *progress, "-nostdin", "-y",
          *args, *ENCODING, file_url(partial)], stdin=subprocess.PIPE,
         pass_fds=pass_fds)
     try:

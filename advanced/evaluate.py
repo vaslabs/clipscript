@@ -194,7 +194,8 @@ def _position(arg):
 
 
 @step("slow", "(slow video 0.5)",
-      "Slow motion, sound included; 0.5 is half speed. From 0.1 to just under 1.")
+      "Slow motion, sound included; 0.5 is half speed. From 0.1 to just under 1. "
+      "Frames are repeated, so very slow parts look choppy.")
 def _slow(call):
     video, factor = call.take(Video, float)
     try:
@@ -310,7 +311,7 @@ def _text_option(call, arg):
 @step("text", '(text video "words" [01:10 01:15] :bottom :pop :big "#ffd400"), '
               "where only the words are required",
       "Shows text, for the whole video if no time is given. Options go in any "
-      "order.")
+      "order; without them it is :bottom, :pop, medium size and white.")
 def _text(call):
     if len(call.args) < 2:
         raise call.wrong("text needs a video and some words", call.pos)
@@ -575,4 +576,5 @@ def describe_steps():
         "Steps. The video comes first, so inside (-> video ...) it is left out:", "",
         *lines,
         "Also: (def name value), (defn name [video words] (step ...)), "
-        "(-> video (step ...) ...)"])
+        "(-> video (step ...) ...)",
+        f"Your own extensions go in {extension.personal_folder()}"])

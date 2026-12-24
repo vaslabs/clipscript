@@ -2,11 +2,13 @@
 
 Turn a long recording into a short captioned clip by editing one text file.
 
+Using Claude? [Install the plugin](#with-claude) and just ask for the video you want.
+
 Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).
 
 ## Quick start
 
-You need `ffmpeg` and Python 3. Everything else is set up in a local `.venv` the first time you run a script.
+You need `ffmpeg` and Python 3.11 or newer. Everything else is set up in a local `.venv` the first time you run a script.
 
 **1. Watch your recording** and note the good parts in `clip.txt`, with the text you want below each one:
 
@@ -27,6 +29,25 @@ You need `ffmpeg` and Python 3. Everything else is set up in a local `.venv` the
 That's it: `final.mp4` has both parts joined, with the text on top.
 
 All times are the ones you see while watching the recording. Reorder, trim or remove parts freely; the text stays on the right moment.
+
+## With Claude
+
+Install it once, in a terminal:
+
+```bash
+claude plugin marketplace add git@gitlab.com:vaslabs-ltd/instagrammer.git
+claude plugin install instagrammer@vaslabs
+```
+
+Then ask, in the folder with your recording:
+
+> Make a Reel from match.mkv with the goal around 4:05, then the goal again in slow motion with "Again." on it. Put music.wav quietly under it.
+
+- You get the video and the `.clj` script that made it, so changes are quick: "make the replay slower".
+- To find moments, Claude looks at stills from your video. Those pictures are sent to Claude.
+- If a step is missing, Claude adds it as an [extension](#extensions) and opens a merge request, so everyone gets it.
+- Claude may ask before opening it. To agree once and for all, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the merge request without asking me."
+- For updates, run `claude plugin marketplace update vaslabs`, then `claude plugin update instagrammer@vaslabs`. Or turn on auto-update in `/plugin`, under Marketplaces.
 
 ## Captions
 
@@ -153,7 +174,8 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 
 - Each one says what it does, gives an example, and lists the source and licence of anything it uses. Without that, it won't run.
 - `./steps.sh` lists them with the built-in steps.
-- To keep one to yourself, put it in `~/.config/instagrammer/extensions/`. Python packages it needs go in a `requirements.txt` there.
+- `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud.
+- To try one out, or keep it to yourself, put it in `~/.config/instagrammer/extensions/`. Python packages it needs go in a `requirements.txt` there.
 
 ### Helpers
 
@@ -162,6 +184,8 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 ./check.sh goal.clj                     # finds mistakes without making the video
 ./look.sh recording.mkv                 # look.jpg: 16 stills with their times
 ./look.sh recording.mkv 04:00-04:15     # the same, for one part
+./look.sh recording.mkv 04:05.5         # one full-size still
+./share-extension.sh old-film           # opens a merge request for your extension
 ```
 
 ## Step by step

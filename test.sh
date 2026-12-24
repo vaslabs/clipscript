@@ -2,4 +2,4 @@
 # Usage: ./test.sh [unittest options]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-exec ./run-python.sh -m unittest "$@"
+exec bash ./run-python.sh -m unittest "$@"

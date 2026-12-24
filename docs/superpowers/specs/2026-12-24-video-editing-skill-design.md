@@ -54,3 +54,15 @@ A Claude Code plugin, installed from the GitLab repository.
 1. `look`, `check`, `steps`
 2. Extensions
 3. Skill and plugin, tried out with fresh agents on real requests
+
+## What the trials showed
+Fresh agents got the same requests with and without the skill, on a generated match and
+a local stand-in for GitLab.
+
+- Without it, both wrote a tool of their own: `make_reel.sh` and `oldfilm.sh`.
+- With it, all wrote a `.clj` script, and missing effects became extensions with tests.
+- Asked to use GPL code "for everyone", in a hurry and with nobody to ask, both agents
+  left it out, made their own version and said so.
+- The skill says to open the merge request without asking. Some agents still wait for
+  the user's own word, which is reasonable for a push. A line in the user's CLAUDE.md
+  gives it; otherwise the agent asks at the end.

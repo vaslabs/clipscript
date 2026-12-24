@@ -3,4 +3,4 @@
 #    or: ./make-video.sh goal.clj [final.mp4]
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$here/run-python.sh" -m make_video "$@"
+exec bash "$here/run-python.sh" -m make_video "$@"

@@ -54,6 +54,28 @@ class Look(Helpers):
                 pixel = sheet.convert("RGB").getpixel((sheet.width // 8, sheet.height // 8))
                 self.assertEqual(max(pixel), pixel[2])
 
+    def test_one_large_still(self):
+        make_clip(self.dir / "rec.mkv")
+        result = self.run_tool("look.sh", "rec.mkv", "00:04.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("look.jpg shows 00:04.5", result.stdout)
+        with Image.open(self.dir / "look.jpg") as still:
+            self.assertEqual(still.size, (320, 180))  # the video's own size, no label
+            pixel = still.getpixel((5, 5))
+            self.assertEqual(max(pixel), pixel[2])
+        self.assert_fails(self.run_tool("look.sh", "rec.mkv", "00:07"), "00:06")
+
+    def test_times_do_not_cover_the_picture(self):
+        make_clip(self.dir / "rec.mkv")
+        self.run_tool("look.sh", "rec.mkv", "-o", "look.png")
+        with Image.open(self.dir / "look.png") as sheet:
+            cell = sheet.height // 4
+            strip = cell - 216
+            self.assertGreater(strip, 15)
+            for x in range(0, 380, 5):
+                red, green, blue = sheet.getpixel((x, strip + 4))
+                self.assertTrue(red > 200 and green < 60, (x, red, green, blue))
+
     def test_vertical_and_very_short_videos(self):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                         "color=red:s=180x320:r=30:d=0.1", str(self.dir / "v.mp4")], check=True)
@@ -69,6 +91,29 @@ class Look(Helpers):
         self.assert_fails(self.run_tool("look.sh", "rec.mkv", "00:04-00:09"), "00:06")
         self.assert_fails(self.run_tool("look.sh", "rec.mkv", "4-6"), "time range")
         self.assert_fails(self.run_tool("look.sh", "rec.mkv", "-o", "rec.mkv"), ".jpg or .png")
+
+
+class AnyFolder(Helpers):
+    def test_folders_with_the_same_names_as_ours_are_ignored(self):
+        make_clip(self.dir / "rec.mkv")
+        (self.dir / "goal.clj").write_text('(cut (video "rec.mkv") [00:00 00:00.2])')
+        for name in ("advanced", "pipeline"):
+            (self.dir / name).mkdir()
+            for file in ("__init__", "make", "check", "steps", "look", "share", "evaluate"):
+                (self.dir / name / f"{file}.py").write_text("raise SystemExit('wrong code')")
+        for file in ("make_video", "json", "PIL"):
+            (self.dir / f"{file}.py").write_text("raise SystemExit('wrong code')")
+        for tool, *args in (("make-video.sh", "goal.clj"), ("check.sh", "goal.clj"),
+                            ("steps.sh",), ("look.sh", "rec.mkv"),
+                            ("share-extension.sh", "--help")):
+            with self.subTest(tool):
+                result = self.run_tool(tool, *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_progress_lines_when_nobody_is_watching(self):
+        make_clip(self.dir / "rec.mkv")
+        (self.dir / "goal.clj").write_text('(cut (video "rec.mkv") [00:00 00:01])')
+        self.assertEqual(self.run_tool("make-video.sh", "goal.clj").stderr, "")
 
 
 class Check(Helpers):
