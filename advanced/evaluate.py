@@ -1,0 +1,294 @@
+"""Works out which video a script describes. Nothing is encoded here."""
+import difflib
+from dataclasses import dataclass
+from pathlib import Path
+
+from advanced import video as videos
+from advanced.reader import (Keyword, LangError, Length, List, Node, Number,
+                             String, Symbol, Time, Vector)
+from advanced.video import Range, Video
+from pipeline.media import probe
+from pipeline.timeline import ScriptError
+
+MAX_EVALUATIONS = 10_000
+SPECIAL = ("->", "def", "defn")
+
+
+class Value(Node):
+    """An already evaluated value, with the place it came from."""
+
+
+@dataclass(frozen=True)
+class Function:
+    params: tuple[str, ...]
+    body: Node
+
+
+@dataclass(frozen=True)
+class Step:
+    usage: str
+    run: object
+
+
+STEPS = {}
+
+
+def step(name, usage):
+    def register(run):
+        STEPS[name] = Step(usage, run)
+        return run
+    return register
+
+
+_KINDS = {str: "text", float: "a number", Video: "a video", Range: "a range",
+          Time: "a time", Length: "a length", Keyword: "an option"}
+
+
+def kind(value):
+    return _KINDS[type(value)]
+
+
+class Call:
+    """One use of a built-in step."""
+
+    def __init__(self, name, args, pos, script):
+        self.name, self.args, self.pos, self.script = name, args, pos, script
+
+    def wrong(self, message, pos):
+        return LangError(f"{message}; {self.name} is used like {STEPS[self.name].usage}",
+                         pos)
+
+    def take(self, *types):
+        """The values of the arguments, which must be exactly these types."""
+        if len(self.args) != len(types):
+            counting = " counting the video" if types[0] is Video else ""
+            raise self.wrong(f"{self.name} takes {len(types)} arguments{counting}, "
+                             f"but got {len(self.args)}", self.pos)
+        for arg, wanted in zip(self.args, types):
+            self.check(arg, wanted)
+        return [arg.value for arg in self.args]
+
+    def check(self, arg, wanted):
+        if not isinstance(arg.value, wanted):
+            raise self.wrong(f"this is {kind(arg.value)}, not {_KINDS[wanted]}", arg.pos)
+
+
+@step("video", '(video "recording.mkv")')
+def _video(call):
+    (name,) = call.take(str)
+    path = call.script.folder / name
+    call.script.files.add(path)
+    try:
+        return videos.recording(path, call.script.probe(path))
+    except ScriptError as error:
+        raise LangError(str(error), call.args[0].pos) from None
+
+
+@step("cut", "(cut video [01:10 01:25])")
+def _cut(call):
+    video, wanted = call.take(Video, Range)
+    try:
+        return videos.cut(video, wanted)
+    except ScriptError as error:
+        raise LangError(str(error), call.args[1].pos) from None
+
+
+@step("join", "(join video1 video2 ...)")
+def _join(call):
+    if not call.args:
+        raise call.wrong("join needs at least one video", call.pos)
+    for arg in call.args:
+        call.check(arg, Video)
+    try:
+        return videos.join([arg.value for arg in call.args])
+    except ScriptError as error:
+        raise LangError(str(error), call.pos) from None
+
+
+class Script:
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.files = set()  # everything the script reads
+        self.values, self.functions = {}, {}
+        self._probed = {}
+        self._evaluations = 0
+
+    def probe(self, path):
+        if path not in self._probed:
+            self._probed[path] = probe(path)
+        return self._probed[path]
+
+    def run(self, nodes):
+        result = None
+        for node in nodes:
+            if result is not None:
+                raise LangError("a script makes one video, in its last expression; "
+                                "give the ones before it a name with def", node.pos)
+            head = self._head(node)
+            if head == "def":
+                self._def(node)
+            elif head == "defn":
+                self._defn(node)
+            else:
+                result = node
+        if result is None:
+            raise LangError("this script makes no video; end it with an expression "
+                            "such as (cut rec [01:10 01:25])", (1, 1))
+        self._check(result, ())
+        value = self._evaluate(result, {})
+        if not isinstance(value, Video):
+            raise LangError(f"the last expression must make a video, but this is "
+                            f"{kind(value)}, not a video", result.pos)
+        return value
+
+    # Definitions
+
+    @staticmethod
+    def _head(node):
+        if isinstance(node, List) and node.value and isinstance(node.value[0], Symbol):
+            return node.value[0].value
+        return None
+
+    def _new_name(self, node, taken=()):
+        if not isinstance(node, Symbol) or node.value == "->":
+            raise LangError("expected a name here", node.pos)
+        name = node.value
+        if (name in taken or name in self.values or name in self.functions
+                or name in STEPS or name in SPECIAL):
+            raise LangError(f"the name {name} is already used", node.pos)
+        return name
+
+    def _def(self, node):
+        if len(node.value) != 3:
+            raise LangError("def is used like (def name value)", node.pos)
+        name = self._new_name(node.value[1])
+        self._check(node.value[2], ())
+        self.values[name] = self._evaluate(node.value[2], {})
+
+    def _defn(self, node):
+        if len(node.value) != 4 or not isinstance(node.value[2], Vector):
+            raise LangError("defn is used like (defn name [video words] (step ...))",
+                            node.pos)
+        _, name_node, params_node, body = node.value
+        name = self._new_name(name_node)
+        params = []
+        for param in params_node.value:
+            params.append(self._new_name(param, (*params, name)))
+        self._check(body, params)
+        self.functions[name] = Function(tuple(params), body)
+
+    # Names are checked before running, so mistakes in unused functions show too,
+    # and a function can only use what is defined above it.
+
+    def _check(self, node, params):
+        if isinstance(node, Symbol):
+            name = node.value
+            if name in params or name in self.values:
+                return
+            if name in self.functions or name in STEPS or name in SPECIAL:
+                raise LangError(f"{name} is a step, not a value; use it like "
+                                f"({name} ...)", node.pos)
+            raise LangError(f"unknown name {name}"
+                            + self._suggest(name, [*params, *self.values]), node.pos)
+        if isinstance(node, Vector):
+            for item in node.value:
+                self._check(item, params)
+        elif isinstance(node, List):
+            if not node.value:
+                raise LangError("these brackets are empty", node.pos)
+            head, *rest = node.value
+            if isinstance(head, Symbol) and head.value == "->":
+                if not rest:
+                    raise LangError("-> is used like (-> video (step ...) (step ...))",
+                                    node.pos)
+                self._check(rest[0], params)
+                for item in rest[1:]:
+                    if isinstance(item, Symbol):
+                        self._check_step(item, params)
+                    elif isinstance(item, List):
+                        self._check(item, params)
+                    else:
+                        raise LangError("-> can only pass a video through steps, "
+                                        "such as (cut [01:10 01:25])", item.pos)
+                return
+            self._check_step(head, params)
+            for item in rest:
+                self._check(item, params)
+
+    def _check_step(self, node, params):
+        if not isinstance(node, Symbol):
+            raise LangError("expected the name of a step after (", node.pos)
+        name = node.value
+        if name in ("def", "defn"):
+            raise LangError(f"{name} only works at the top level of a script", node.pos)
+        if name in self.functions or name in STEPS or name == "->":
+            return
+        if name in params or name in self.values:
+            raise LangError(f"{name} is not a step, so it can't come right after (",
+                            node.pos)
+        known = [*sorted(STEPS), *self.functions]
+        raise LangError(f"unknown step {name}" + self._suggest(name, known)
+                        + f"; the steps are {', '.join(known)}", node.pos)
+
+    @staticmethod
+    def _suggest(name, known):
+        close = difflib.get_close_matches(name, known, 1)
+        return f", did you mean {close[0]}?" if close else ""
+
+    # Evaluation
+
+    def _evaluate(self, node, scope):
+        self._evaluations += 1
+        if self._evaluations > MAX_EVALUATIONS:
+            raise LangError("this script takes too long to work out; do its "
+                            "functions multiply each other?", node.pos)
+        if isinstance(node, (Value, String, Number)):
+            return node.value
+        if isinstance(node, Symbol):
+            return scope[node.value] if node.value in scope else self.values[node.value]
+        if isinstance(node, Vector):
+            return self._range(node, scope)
+        if isinstance(node, List):
+            head, *rest = node.value
+            if head.value == "->":
+                return self._thread(rest, scope)
+            args = [Value(self._evaluate(item, scope), item.pos) for item in rest]
+            return self._call(head.value, args, node.pos)
+        return node  # Time, Length and Keyword stand for themselves
+
+    def _range(self, node, scope):
+        ends = [self._evaluate(item, scope) for item in node.value]
+        if len(ends) != 2 or not all(isinstance(end, Time) for end in ends):
+            raise LangError("a range is two times, such as [01:10 01:25]", node.pos)
+        start, end = (time.value for time in ends)
+        if end <= start:
+            raise LangError("the end must be after the start", node.pos)
+        return Range(start, end)
+
+    def _thread(self, items, scope):
+        first, *steps = items
+        current = Value(self._evaluate(first, scope), first.pos)
+        for item in steps:
+            name, *rest = item.value if isinstance(item, List) else (item,)
+            call = List((name, current, *rest), item.pos)
+            current = Value(self._evaluate(call, scope), item.pos)
+        return current.value
+
+    def _call(self, name, args, pos):
+        if name in STEPS:
+            return STEPS[name].run(Call(name, args, pos, self))
+        function = self.functions[name]
+        if len(args) != len(function.params):
+            raise LangError(
+                f"{name} takes {len(function.params)} arguments "
+                f"({' '.join(function.params)}), but got {len(args)}", pos)
+        scope = dict(zip(function.params, (arg.value for arg in args)))
+        try:
+            return self._evaluate(function.body, scope)
+        except LangError as error:
+            error.calls.append((name, pos))
+            raise
+
+
+def evaluate(nodes, folder):
+    return Script(folder).run(nodes)

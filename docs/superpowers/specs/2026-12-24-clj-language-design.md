@@ -143,6 +143,9 @@ there. The output may not replace any file the script reads.
 - Names work inside a range, so `[start end]` is fine in a `defn`.
 - A `defn` argument can't share a name with a step or an earlier definition.
 - If no joined part has sound, the result has none.
+- A result may use at most 100 parts of recordings, and evaluating a script may take
+  at most 10,000 steps, so doubling functions get a clear error instead of
+  overwhelming ffmpeg.
 
 ## Constraints
 - Separate module from the simple tool. Duplicated code is acceptable; share where

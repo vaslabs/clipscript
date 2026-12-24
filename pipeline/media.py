@@ -41,7 +41,9 @@ def probe(path):
     data = json.loads(result.stdout)
     streams = data.get("streams", [])
     video = next((s for s in streams if s["codec_type"] == "video"), None)
-    if video is None or "duration" not in data["format"]:
+    # A cover picture inside a music file has no frame rate.
+    if (video is None or "duration" not in data["format"]
+            or video["avg_frame_rate"].startswith("0/")):
         raise ScriptError(f"not a usable video: {path}")
     return MediaInfo(float(data["format"]["duration"]),
                      video["width"], video["height"],
