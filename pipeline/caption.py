@@ -15,6 +15,21 @@ from pipeline.timeline import ScriptError, check_within, parse_captions
 OVERLAY = "overlay=eof_action=repeat"
 
 
+def frame_at(seconds, fps):
+    """The first frame at or after a time."""
+    # Rounded first, so 14.9999999 and 15.0000001 both mean frame 15.
+    return math.ceil(round(float(seconds * fps), 3))
+
+
+def frame_timing(fps, first=0):
+    """A filter that times caption frames, starting at frame `first`.
+
+    They go half a frame early, so that rounded timestamps in the recording
+    can't make a frame miss its caption frame and show the one before.
+    """
+    return f"settb={1 / fps / 2},setpts=max(0\\,(N+{first})*2-1)"
+
+
 def compose(sprites, size):
     """Draws (sprite, state) pairs onto one transparent frame."""
     frame = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -45,17 +60,16 @@ def caption_frames(placed, info):
     """Yields transparent RGBA frames, ending with a blank one after the last
     caption, or with the end of the video if that comes first."""
     size = info.width, info.height
-    last = min(info.duration, max(caption.end for caption, _ in placed))
+    spans = [(frame_at(caption.start, info.fps), frame_at(caption.end, info.fps))
+             for caption, _ in placed]
+    total = frame_at(info.duration, info.fps)
     previous, data = None, b""
-    count = math.ceil(last * info.fps)
-    if count / info.fps < info.duration:
-        count += 1
-    for number in range(count):
+    for number in range(min(total, max(end for _, end in spans) + 1)):
         time = number / info.fps
-        visible = [(i, state(caption.animation, float(time - caption.start),
+        visible = [(i, state(caption.animation, max(0, float(time) - caption.start),
                              caption.end - caption.start, len(caption.text)))
                    for i, (caption, _) in enumerate(placed)
-                   if caption.start <= time < caption.end]
+                   if spans[i][0] <= number < spans[i][1]]
         if visible != previous:
             frame = compose([(placed[i][1], how) for i, how in visible], size)
             previous, data = visible, frame.tobytes()
@@ -86,7 +100,7 @@ def add_captions(source, captions_path, output):
     check_within(captions, info.duration, captions_path)
     placed = place(captions, info, captions_path)
     encode(["-i", file_url(source), *frames_input(info),
-            "-filter_complex", f"[0:v:0][1:v]{OVERLAY}[v]",
+            "-filter_complex", f"[1:v]{frame_timing(info.fps)}[text];[0:v:0][text]{OVERLAY}[v]",
             "-map", "[v]", "-map", "0:a:0?"],
            output, caption_frames(placed, info))
     return len(captions)

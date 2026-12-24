@@ -175,6 +175,15 @@ class CaptionVideo(unittest.TestCase):
         self.assertTrue(info.has_audio)
         self.assertAlmostEqual(info.duration, 2, delta=0.05)
 
+    def test_text_goes_away_at_times_that_are_not_exact_in_binary(self):
+        self.make_source()
+        for end, last in (("00:00.8", 24), ("00:01.8", 54), ("00:01.1", 33)):
+            with self.subTest(end):
+                result = self.caption(f'[00:00.3-{end}] -> none top left -> "Hi"\n')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([self.lit(f) for f in self.frames()],
+                                 [False] * 9 + [True] * (last - 9) + [False] * (60 - last))
+
     def test_overlapping_captions_without_sound(self):
         self.make_source(audio=False)
         result = self.caption('[00:00-00:02] -> none top left -> "One"\n'

@@ -3,7 +3,8 @@ import argparse
 import sys
 from dataclasses import replace
 
-from pipeline.caption import OVERLAY, caption_frames, frames_input, place
+from pipeline.caption import (OVERLAY, caption_frames, frame_timing, frames_input,
+                              place)
 from pipeline.media import check_output, encode, probe
 from pipeline.stage import cut_and_join, total_length
 from pipeline.timeline import ScriptError, check_within, format_time, parse_clip
@@ -20,7 +21,8 @@ def make(recording, clip_path, output):
     picture, frames = "[v]", ()
     if placed:
         args += frames_input(info)
-        graph += f";[v][{len(cuts)}:v]{OVERLAY}[captioned]"
+        graph += (f";[{len(cuts)}:v]{frame_timing(info.fps)}[text]"
+                  f";[v][text]{OVERLAY}[captioned]")
         picture = "[captioned]"
         frames = caption_frames(placed, replace(info, duration=total_length(cuts)))
     args += ["-filter_complex", graph, "-map", picture]
