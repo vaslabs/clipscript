@@ -6,27 +6,34 @@ from pipeline.media import check_output, encode, file_url, probe
 from pipeline.timeline import ScriptError, check_within, format_time, parse_cuts
 
 
+def cut_and_join(source, cuts, has_audio):
+    """Returns ffmpeg inputs, and a filter graph that joins them as [v] and [a]."""
+    # Opening the source once per cut lets ffmpeg jump straight to each one
+    # instead of decoding a long recording from the beginning.
+    inputs = []
+    for cut in cuts:
+        inputs += ["-ss", f"{cut.start:.6f}", "-t", f"{cut.end - cut.start:.6f}",
+                   "-i", file_url(source)]
+    pads = "".join(f"[{i}:v:0]" + (f"[{i}:a:0]" if has_audio else "")
+                   for i in range(len(cuts)))
+    audio = int(has_audio)
+    graph = f"{pads}concat=n={len(cuts)}:v=1:a={audio}[v]" + "[a]" * audio
+    return inputs, graph
+
+
+def total_length(cuts):
+    return sum(cut.end - cut.start for cut in cuts)
+
+
 def stage(source, cuts_path, output):
     check_output(output, source, cuts_path)
     cuts = parse_cuts(cuts_path)
     info = probe(source)
     check_within(cuts, info.duration, cuts_path)
-
-    # Opening the source once per cut lets ffmpeg jump straight to each one
-    # instead of decoding a long recording from the beginning.
-    args = []
-    for cut in cuts:
-        args += ["-ss", f"{cut.start:.6f}", "-t", f"{cut.end - cut.start:.6f}",
-                 "-i", file_url(source)]
-    pads = "".join(f"[{i}:v:0]" + (f"[{i}:a:0]" if info.has_audio else "")
-                   for i in range(len(cuts)))
-    audio = int(info.has_audio)
-    graph = f"{pads}concat=n={len(cuts)}:v=1:a={audio}[v]" + "[a]" * audio
-    args += ["-filter_complex", graph, "-map", "[v]"]
-    if audio:
-        args += ["-map", "[a]"]
-    encode(args, output)
-    return len(cuts), sum(cut.end - cut.start for cut in cuts)
+    inputs, graph = cut_and_join(source, cuts, info.has_audio)
+    audio = ["-map", "[a]"] if info.has_audio else []
+    encode([*inputs, "-filter_complex", graph, "-map", "[v]", *audio], output)
+    return len(cuts), total_length(cuts)
 
 
 def main():

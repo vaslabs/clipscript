@@ -18,6 +18,18 @@ captions.txt (times in the staged video):
     [00:02-00:05] -> "They said football doesn't make sense on bar tables"
     [00:10-00:13] -> fade-in bottom center -> "Skill issue"
 
+### Single file (added after first use)
+Working out staged times by hand was impractical, so `make-video.sh` takes one
+file with captions listed under their cut, all in recording times:
+
+    ./make-video.sh recording.mkv clip.txt     # -> final.mp4
+
+    [01:10-01:25]
+      [01:12-01:15] -> "They said football doesn't make sense on bar tables"
+
+Captions must fit inside their cut. Cutting and captioning happen in one encode,
+without writing staged.mp4. The two-step scripts remain.
+
 ## Behaviour
 - Times are `MM:SS` or `HH:MM:SS`, with optional decimals. Blank lines and
   lines starting with `#` are ignored.

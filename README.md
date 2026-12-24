@@ -1,46 +1,30 @@
 # Instagrammer
 
-Turn a long recording into a short captioned clip by editing two text files.
-
-```
-recording.mkv ── cuts.txt ──▶ staged.mp4 ── captions.txt ──▶ final.mp4
-```
+Turn a long recording into a short captioned clip by editing one text file.
 
 ## Quick start
 
 You need `ffmpeg` and Python 3. Everything else is set up in a local `.venv` the first time you run a script.
 
-**1. Pick the good parts.** Put them in `cuts.txt`, in the order you want them:
+**1. Watch your recording** and note the good parts in `clip.txt`, with the text you want below each one:
 
 ```
 [01:10-01:25]
+  [01:12-01:15] -> "They said football doesn't make sense on bar tables"
+
 [04:02-04:09.5]
+  [04:05-04:08] -> bounce -> "Skill issue"
 ```
+
+**2. Make the clip:**
 
 ```bash
-./stage.sh recording.mkv cuts.txt
+./make-video.sh recording.mkv clip.txt
 ```
 
-**2. Watch `staged.mp4`** and note when each caption should appear.
+That's it: `final.mp4` has both parts joined, with the text on top.
 
-**3. Add the text.** Put it in `captions.txt`, using times from `staged.mp4`:
-
-```
-[00:02-00:05] -> "They said football doesn't make sense on bar tables"
-[00:10-00:13] -> fade-in bottom center -> "Skill issue"
-```
-
-```bash
-./caption.sh staged.mp4 captions.txt
-```
-
-Your clip is `final.mp4`.
-
-**Changed something?** Run both steps at once:
-
-```bash
-./make-video.sh recording.mkv cuts.txt captions.txt
-```
+All times are the ones you see while watching the recording. Reorder, trim or remove parts freely; the text stays on the right moment.
 
 ## Captions
 
@@ -70,14 +54,38 @@ Only the time and the text are required:
 
 - Times are `MM:SS` or `HH:MM:SS`. Decimals work: `00:09.5`.
 - Lines starting with `#` are ignored, so you can leave yourself notes.
-- To choose the output name, add it at the end: `./stage.sh recording.mkv cuts.txt intro.mp4`
+- To choose the output name, add it at the end: `./make-video.sh recording.mkv clip.txt intro.mp4`
+- A caption has to fit inside the part above it.
 - Captions shown at the same time need different positions, or they overlap.
 - Emoji aren't supported.
 - If a line has a mistake, you'll be told which one:
 
   ```
-  error: captions.txt:2: unknown animation wobble; choose from fade-in, slide-up, ...
+  error: clip.txt:2: unknown animation wobble; choose from fade-in, slide-up, ...
   ```
+
+## Step by step
+
+Prefer to cut first and add text later? Use two files. Here, caption times are from `staged.mp4`, not the recording.
+
+```bash
+./stage.sh recording.mkv cuts.txt          # makes staged.mp4
+./caption.sh staged.mp4 captions.txt       # makes final.mp4
+```
+
+`cuts.txt`:
+
+```
+[01:10-01:25]
+[04:02-04:09.5]
+```
+
+`captions.txt`:
+
+```
+[00:02-00:05] -> "They said football doesn't make sense on bar tables"
+[00:18-00:21] -> bounce -> "Skill issue"
+```
 
 ## Tests
 

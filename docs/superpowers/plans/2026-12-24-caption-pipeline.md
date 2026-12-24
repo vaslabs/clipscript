@@ -68,4 +68,4 @@ All animation names parse, but text is drawn static until task 3.
 ### Task 4: One command and README
 **Files:** `make-video.sh`, `pipeline/make.py`, `tests/test_make.py`, `README.md` (holds the examples)
 
-- [x] `./make-video.sh recording cuts.txt captions.txt [output]` runs both steps; end-to-end test; commit, stop for review
+- [x] `./make-video.sh recording clip.txt [output]` (first version took cuts.txt and captions.txt); end-to-end test; commit, stop for review

@@ -10,6 +10,10 @@ from pipeline.media import check_output, encode, file_url, probe
 from pipeline.render import layout
 from pipeline.timeline import ScriptError, check_within, parse_captions
 
+# Holds the last caption frame. Dropping it instead ("pass") loses the caption
+# on the final frame of the video.
+OVERLAY = "overlay=eof_action=repeat"
+
 
 def compose(sprites, size):
     """Draws (sprite, state) pairs onto one transparent frame."""
@@ -38,11 +42,15 @@ def compose(sprites, size):
 
 
 def caption_frames(placed, info):
-    """Yields transparent RGBA frames, up to the end of the last caption."""
+    """Yields transparent RGBA frames, ending with a blank one after the last
+    caption, or with the end of the video if that comes first."""
     size = info.width, info.height
     last = min(info.duration, max(caption.end for caption, _ in placed))
     previous, data = None, b""
-    for number in range(math.ceil(last * info.fps)):
+    count = math.ceil(last * info.fps)
+    if count / info.fps < info.duration:
+        count += 1
+    for number in range(count):
         time = number / info.fps
         visible = [(i, state(caption.animation, float(time - caption.start),
                              caption.end - caption.start, len(caption.text)))
@@ -54,21 +62,31 @@ def caption_frames(placed, info):
         yield data
 
 
-def add_captions(source, captions_path, output):
-    check_output(output, source, captions_path)
-    captions = parse_captions(captions_path)
-    info = probe(source)
-    check_within(captions, info.duration, captions_path)
+def place(captions, info, path):
+    """Pairs each caption with its drawn text."""
     placed = []
     for caption in captions:
         try:
             placed.append((caption, layout(caption, info.width, info.height)))
         except ScriptError as error:
-            raise ScriptError(f"{captions_path}:{caption.line}: {error}") from None
-    encode(["-i", file_url(source),
-            "-f", "rawvideo", "-pix_fmt", "rgba", "-r", str(info.fps),
-            "-s", f"{info.width}x{info.height}", "-i", "pipe:0",
-            "-filter_complex", "[0:v:0][1:v]overlay=eof_action=pass[v]",
+            raise ScriptError(f"{path}:{caption.line}: {error}") from None
+    return placed
+
+
+def frames_input(info):
+    """ffmpeg arguments for reading caption_frames from standard input."""
+    return ["-f", "rawvideo", "-pix_fmt", "rgba", "-r", str(info.fps),
+            "-s", f"{info.width}x{info.height}", "-i", "pipe:0"]
+
+
+def add_captions(source, captions_path, output):
+    check_output(output, source, captions_path)
+    captions = parse_captions(captions_path)
+    info = probe(source)
+    check_within(captions, info.duration, captions_path)
+    placed = place(captions, info, captions_path)
+    encode(["-i", file_url(source), *frames_input(info),
+            "-filter_complex", f"[0:v:0][1:v]{OVERLAY}[v]",
             "-map", "[v]", "-map", "0:a:0?"],
            output, caption_frames(placed, info))
     return len(captions)

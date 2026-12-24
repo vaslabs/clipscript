@@ -12,6 +12,8 @@ ENCODING = ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart"]
 
+VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv")
+
 
 @dataclass(frozen=True)
 class MediaInfo:
@@ -48,10 +50,13 @@ def probe(path):
 
 
 def check_output(output, *inputs):
-    """Refuses to replace one of the files being read."""
+    """Refuses to replace a file being read, or to write to a non-video name."""
     for path in inputs:
         if Path(output).resolve() == Path(path).resolve():
             raise ScriptError(f"refusing to overwrite input file {path}")
+    if Path(output).suffix.lower() not in VIDEO_SUFFIXES:
+        raise ScriptError(f"the output must be a video file such as final.mp4, "
+                          f"not {output}")
 
 
 def encode(args, output, frames=()):

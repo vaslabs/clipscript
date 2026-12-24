@@ -1,6 +1,6 @@
 """Reading the time-range text files."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # The last frame's length makes a video's reported duration slightly fuzzy.
@@ -157,6 +157,35 @@ def parse_cuts(path):
 
 def parse_captions(path):
     return _parse_lines(path, _parse_caption)
+
+
+def parse_clip(path):
+    """Reads cuts with their captions listed below them.
+
+    All times in the file are from the recording. Returns the cuts, and the
+    captions with their times moved to where they land once the cuts are joined.
+    """
+    cuts, captions = [], []
+
+    def parse(text, line):
+        if "->" not in text and '"' not in text:
+            cuts.append(Range(*parse_range(text), line))
+            return
+        caption = _parse_caption(text, line)
+        if not cuts:
+            raise ScriptError("this caption comes before any cut; put it below "
+                              "the cut it belongs to")
+        cut = cuts[-1]
+        if caption.start < cut.start or caption.end > cut.end:
+            raise ScriptError(
+                "the caption must be inside the cut above it, "
+                f"{format_time(cut.start)}-{format_time(cut.end)} in the recording")
+        shift = sum(c.end - c.start for c in cuts[:-1]) - cut.start
+        captions.append(replace(caption, start=round(caption.start + shift, 6),
+                                end=round(caption.end + shift, 6)))
+
+    _parse_lines(path, parse)
+    return cuts, captions
 
 
 def check_within(ranges, duration, path):
