@@ -50,6 +50,13 @@ All animation names parse, but text is drawn static until task 3.
 - [x] Tests: all nine positions land in the right ninth of the frame; text shows only within its range; long text stays in frame; sound is kept
 - [x] Implement, pass, commit, stop for review
 
+### Task 2b: Color and size (requested during review)
+**Files:** `pipeline/timeline.py`, `pipeline/render.py`, `tests/test_captions.py`
+
+**Produces:** `Caption.color` (`#rrggbb`), `Caption.size` (`small|default|big`), from `"text" -> [color: #hex size: big]`
+
+- [x] Tests, implement, commit, stop for review
+
 ### Task 3: Animations
 **Files:** `pipeline/animate.py`, `pipeline/caption.py`, `tests/test_animate.py`
 

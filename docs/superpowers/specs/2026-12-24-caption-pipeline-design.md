@@ -27,7 +27,10 @@ captions.txt (times in the staged video):
   fades out.
 - Position is `bottom|top|center` then `center|left|right`.
 - Default is `pop` at `bottom center`; animation or position may be given alone.
-- Bold white Montserrat, black outline, wrapped and sized to the video.
+- Optional style after the text: `-> [color: #hex|default size: small|default|big]`,
+  either setting alone or both in any order.
+- Bold Montserrat, white by default, wrapped and sized to the video. The outline
+  is black, or white when the text colour is very dark.
 - A malformed line, or a time past the end of the video, stops the run and
   names the line.
 

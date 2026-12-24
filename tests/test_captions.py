@@ -1,6 +1,7 @@
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
@@ -44,6 +45,36 @@ class ParseCaptions(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.parse(f'[00:00-00:01] -> "{text}"').text, text)
 
+    def test_style(self):
+        for style, expected in {
+            "": ("#ffffff", "default"),
+            " -> [color: #FF8800 size: big]": ("#ff8800", "big"),
+            "->[size:small,color:#f80]": ("#ff8800", "small"),
+            " -> [color: default size: default]": ("#ffffff", "default"),
+            " -> [size: big]": ("#ffffff", "big"),
+        }.items():
+            with self.subTest(style):
+                got = self.parse(f'[00:00-00:01] -> pop top left -> "Hi"{style}')
+                self.assertEqual((got.text, got.color, got.size), ("Hi", *expected))
+
+    def test_style_lookalike_inside_the_text_is_text(self):
+        got = self.parse('[00:00-00:01] -> "a" -> [size: big]"')
+        self.assertEqual((got.text, got.size), ('a" -> [size: big]', "default"))
+
+    def test_style_mistakes(self):
+        for style, message in {
+            "[color: red]": "color red.*#",
+            "[color: #12345]": "color #12345",
+            "[size: huge]": "size huge.*small, default, big",
+            "[weight: bold]": "weight.*color.*size",
+            "[size: big size: small]": "size.*twice",
+            "[big]": "expected",
+            "[]": "expected",
+        }.items():
+            with self.subTest(style), self.assertRaisesRegex(
+                    ScriptError, rf"captions\.txt:1: .*{message}"):
+                self.parse(f'[00:00-00:01] -> "Hi" -> {style}')
+
     def test_mistakes(self):
         for line, message in {
             '[00:00-00:01] "Hi"': "expected",
@@ -78,6 +109,21 @@ class Layout(unittest.TestCase):
                     self.assertGreaterEqual(min(s.x, s.y), 0)
                     self.assertLessEqual(s.x + s.image.width, size[0] * 0.95 + 1)
                     self.assertLessEqual(s.y + s.image.height, size[1])
+
+    def test_sizes(self):
+        small, default, big = (
+            layout(replace(caption(), size=size), W, H).image.height
+            for size in ("small", "default", "big"))
+        self.assertLess(small * 1.2, default)
+        self.assertLess(default * 1.2, big)
+
+    def test_color_with_a_readable_outline(self):
+        for color, fill, outline in (("#ff8800", (255, 136, 0), (0, 0, 0)),
+                                     ("#101040", (16, 16, 64), (255, 255, 255))):
+            with self.subTest(color):
+                image = layout(replace(caption(), color=color), W, H).image
+                solid = {p[:3] for _, p in image.getcolors(1 << 20) if p[3] == 255}
+                self.assertLessEqual({fill, outline}, solid)
 
     def test_text_that_cannot_fit_is_reported(self):
         with self.assertRaisesRegex(ScriptError, "too long"):

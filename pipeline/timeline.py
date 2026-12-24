@@ -8,12 +8,17 @@ END_TOLERANCE = 0.05
 
 _TIME = r"(?:(\d+):)?(\d+):(\d{1,2}(?:\.\d+)?)"
 _RANGE = re.compile(rf"\[\s*{_TIME}\s*-\s*{_TIME}\s*\]")
-_CAPTION = re.compile(r'(\[[^\]]*\])\s*->\s*(?:([^"]*?)\s*->\s*)?"(.*)"')
+_CAPTION = re.compile(r'(\[[^\]]*\])\s*->\s*(?:([^"]*?)\s*->\s*)?"(.*)"'
+                      r'(?:\s*->\s*\[([^\]"]*)\])?')
+_SETTING = re.compile(r"(\w+)\s*:\s*([^\s,]+)[\s,]*")
+_HEX_COLOR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})")
 
 ANIMATIONS = ("fade-in", "slide-up", "slide-down", "slide-left", "slide-right",
               "pop", "bounce", "typewriter", "none")
 VERTICAL = ("bottom", "top", "center")
 HORIZONTAL = ("center", "left", "right")
+SIZES = ("small", "default", "big")
+DEFAULT_COLOR = "#ffffff"
 
 
 class ScriptError(Exception):
@@ -33,6 +38,8 @@ class Caption(Range):
     animation: str
     vertical: str
     horizontal: str
+    color: str = DEFAULT_COLOR
+    size: str = "default"
 
 
 def _seconds(hours, minutes, seconds):
@@ -75,16 +82,54 @@ def _parse_options(options):
     return animation, vertical, horizontal
 
 
+def _parse_color(value):
+    if value == "default":
+        return DEFAULT_COLOR
+    if not _HEX_COLOR.fullmatch(value):
+        raise ScriptError(f"unknown color {value}; use default or a hex color "
+                          "such as #ff8800")
+    if len(value) == 4:
+        value = "#" + "".join(digit * 2 for digit in value[1:])
+    return value
+
+
+def _parse_size(value):
+    if value not in SIZES:
+        raise ScriptError(f"unknown size {value}; choose from {', '.join(SIZES)}")
+    return value
+
+
+_SETTINGS = {"color": _parse_color, "size": _parse_size}
+
+
+def _parse_style(style):
+    """Reads what is inside [color: #ff8800 size: big]."""
+    settings, rest = {}, style.strip().lower()
+    while match := _SETTING.match(rest):
+        name, value = match.groups()
+        if name not in _SETTINGS:
+            raise ScriptError(f"unknown setting {name}; use color or size")
+        if name in settings:
+            raise ScriptError(f"{name} is given twice")
+        settings[name] = _SETTINGS[name](value)
+        rest = rest[match.end():]
+    if rest or not settings:
+        raise ScriptError(f"expected something like [color: #ff8800 size: big], "
+                          f"got: [{style}]")
+    return settings
+
+
 def _parse_caption(text, line):
     match = _CAPTION.fullmatch(text.strip())
     if not match:
         raise ScriptError('expected [00:02-00:05] -> "text" or '
                           '[00:02-00:05] -> fade-in bottom center -> "text"')
-    time_range, options, words = match.groups()
+    time_range, options, words, style = match.groups()
     start, end = parse_range(time_range)
     if not words.strip():
         raise ScriptError("the caption text is empty")
-    return Caption(start, end, line, words.strip(), *_parse_options(options or ""))
+    return Caption(start, end, line, words.strip(), *_parse_options(options or ""),
+                   **({} if style is None else _parse_style(style)))
 
 
 def _parse_lines(path, parse):
