@@ -1,0 +1,23 @@
+# Runs the tests on every push and pull request.
+name: Tests
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: python:3.14-slim
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ffmpeg and git
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ffmpeg git > /dev/null
+          ffmpeg -version | head -1
+      - name: Test
+        run: ./test.sh -v

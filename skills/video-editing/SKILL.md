@@ -15,7 +15,7 @@ The team shares one set of steps for it. Every edit produces two files: the vide
 and the script that makes it. A later change is an edit to the script.
 
 The tool is in `${CLAUDE_PLUGIN_ROOT}`, called TOOL below. Run it from the user's
-folder, with `bash`. It needs `ffmpeg` and Python 3, and sets up the rest itself.
+folder, with `bash`. It needs `ffmpeg` and Python 3.14, and sets up the rest itself.
 
 | Command | For |
 |---|---|

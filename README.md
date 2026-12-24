@@ -8,7 +8,7 @@ Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).
 
 ## Quick start
 
-You need `ffmpeg` and Python 3.11 or newer. Everything else is set up in a local `.venv` the first time you run a script.
+You need `ffmpeg` and Python 3.14 or newer. Everything else is set up in a local `.venv` the first time you run a script.
 
 **1. Watch your recording** and note the good parts in `clip.txt`, with the text you want below each one:
 
@@ -223,7 +223,7 @@ New steps are welcome. Write it with its test in `~/.config/clipscript/extension
 - Every extension is code that runs on other people's machines, so each one is reviewed before it's merged.
 - Work in the Vaslabs team? Leave out `--fork`. To let Claude propose steps without asking, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the merge request without asking me."
 
-`./test.sh` runs the tests. GitLab also runs them on every push.
+`./test.sh` runs the tests. GitLab and GitHub also run them on every push.
 
 ## Licence
 

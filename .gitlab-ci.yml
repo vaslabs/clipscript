@@ -9,7 +9,7 @@ test:
     paths: [.cache/pip]
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+    - apt-get install -y -qq --no-install-recommends ffmpeg git > /dev/null
   script:
     - ffmpeg -version | head -1
     - ./test.sh -v
