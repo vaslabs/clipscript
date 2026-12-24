@@ -42,8 +42,8 @@
 - [x] Commit, stop for review
 
 ### Task 3: `slow`, `zoom`
-- [ ] Clock kept after `slow`; sound length matches picture; order with `text` matters; zoom towards all nine positions
-- [ ] Commit, stop for review
+- [x] Clock kept after `slow`; sound length matches picture; order with `text` matters; zoom towards all nine positions
+- [x] Commit, stop for review
 
 ### Task 4: `music`, `fade-out`, README
 - [ ] Volume, short tracks, silent videos; fade length checks; the design's example runs end to end

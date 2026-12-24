@@ -63,15 +63,21 @@ class Call:
         return LangError(f"{message}; {self.name} is used like {STEPS[self.name].usage}",
                          pos)
 
-    def take(self, *types):
-        """The values of the arguments, which must be exactly these types."""
-        if len(self.args) != len(types):
+    def take(self, *types, optional=0):
+        """The values of the arguments, which must be these types.
+
+        The last `optional` ones may be left out, and are then None.
+        """
+        if not len(types) - optional <= len(self.args) <= len(types):
+            count = (f"{len(types) - optional} or {len(types)}" if optional
+                     else len(types))
             counting = " counting the video" if types[0] is Video else ""
-            raise self.wrong(f"{self.name} takes {len(types)} arguments{counting}, "
+            raise self.wrong(f"{self.name} takes {count} arguments{counting}, "
                              f"but got {len(self.args)}", self.pos)
         for arg, wanted in zip(self.args, types):
             self.check(arg, wanted)
-        return [arg.value for arg in self.args]
+        values = [arg.value for arg in self.args]
+        return values + [None] * (len(types) - len(values))
 
     def check(self, arg, wanted):
         if not isinstance(arg.value, wanted):
@@ -116,6 +122,35 @@ _POSITIONS = {
     "right": ("center", "right"), "top-left": ("top", "left"),
     "top-right": ("top", "right"), "bottom-left": ("bottom", "left"),
     "bottom-right": ("bottom", "right")}
+
+
+def _position(arg):
+    name = arg.value.value
+    if name not in _POSITIONS:
+        raise LangError(f"unknown position :{name}{suggest(name, _POSITIONS, ':')}; the "
+                        f"positions are {', '.join(':' + p for p in _POSITIONS)}", arg.pos)
+    return _POSITIONS[name]
+
+
+@step("slow", "(slow video 0.5)")
+def _slow(call):
+    video, factor = call.take(Video, float)
+    try:
+        return videos.slow(video, factor)
+    except ScriptError as error:
+        raise LangError(str(error), call.args[1].pos) from None
+
+
+@step("zoom", "(zoom video 2 :center), where the position may be left out")
+def _zoom(call):
+    video, amount, position = call.take(Video, float, Keyword, optional=1)
+    towards = {} if position is None else {"position": _position(call.args[2])}
+    try:
+        return videos.zoom(video, amount, **towards)
+    except ScriptError as error:
+        raise LangError(str(error), call.args[1].pos) from None
+
+
 # Each option word, with the setting it belongs to and its value.
 _TEXT_OPTIONS = {
     **{name: ("position", place) for name, place in _POSITIONS.items()},

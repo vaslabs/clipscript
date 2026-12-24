@@ -1,7 +1,7 @@
 """Turns a video value into the inputs and filters of one ffmpeg command."""
 from advanced.layers import Layer
-from advanced.video import Join, Source, Text, Trim
-from pipeline.caption import OVERLAY, frame_timing
+from advanced.video import Join, Slow, Source, Text, Trim, Zoom
+from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
 
 
@@ -30,8 +30,9 @@ class Graph:
 
     def visit(self, video):
         """Returns the labels of the video's picture and sound (or None)."""
-        return {Source: self._source, Trim: self._trim,
-                Join: self._join, Text: self._text}[type(video.made_by)](video, video.made_by)
+        draw = {Source: self._source, Trim: self._trim, Join: self._join,
+                Text: self._text, Slow: self._slow, Zoom: self._zoom}
+        return draw[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
         # Every use opens the recording again: sharing one input between uses
@@ -52,6 +53,37 @@ class Graph:
                                       "asetpts=PTS-STARTPTS")
         return picture, sound
 
+    def _slow(self, video, slow):
+        picture, sound = self.visit(slow.video)
+        # The last frame has to be held too, which fps alone may not do, so
+        # hold it for longer than needed and then keep the exact frame count.
+        picture = self.add(
+            [picture], f"setpts=(PTS-STARTPTS)/{slow.factor},fps={video.fps},"
+                       f"tpad=stop_mode=clone:stop_duration=1,"
+                       f"trim=end_frame={frame_at(video.length, video.fps)}")
+        if sound:
+            # atempo can't go below half speed in one go.
+            tempos, left = [], slow.factor
+            while left < 0.5:
+                tempos.append("atempo=0.5")
+                left /= 0.5
+            tempos.append(f"atempo={left:.6f}")
+            sound = self.add([sound], f"{','.join(tempos)},apad,"
+                                      f"atrim=end={video.length:.6f}")
+        return picture, sound
+
+    def _zoom(self, video, zoom):
+        picture, sound = self.visit(zoom.video)
+        # Video formats store color for pairs of pixels, so keep sizes even.
+        w, h = (max(2, 2 * round(side / zoom.amount / 2))
+                for side in (video.width, video.height))
+        share = {"top": 0, "left": 0, "center": 0.5, "bottom": 1, "right": 1}
+        vertical, horizontal = (share[word] for word in zoom.position)
+        x = round((video.width - w) * horizontal)
+        y = round((video.height - h) * vertical)
+        return self.add([picture], f"crop={w}:{h}:{x}:{y},"
+                                   f"scale={video.width}:{video.height},setsar=1"), sound
+
     def _text(self, video, text):
         picture, sound = self.visit(text.video)
         layer = Layer(text.video, text)
@@ -69,7 +101,10 @@ class Graph:
         pads = []
         for part in join.videos:
             picture, sound = self.visit(part)
-            if not same:
+            if same:
+                # Only parts whose pixels have the same shape can be joined.
+                picture = self.add([picture], "setsar=1")
+            else:
                 w, h = video.width, video.height
                 picture = self.add(
                     [picture], f"scale={w}:{h}:force_original_aspect_ratio=decrease,"

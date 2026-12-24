@@ -7,6 +7,8 @@ from pipeline.render import Sprite, layout
 from pipeline.timeline import END_TOLERANCE, Caption, ScriptError
 
 MAX_PARTS = 100
+SLOWEST = 0.1
+CLOSEST = 10
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,19 @@ class Trim:
 @dataclass(frozen=True)
 class Join:
     videos: tuple["Video", ...]
+
+
+@dataclass(frozen=True)
+class Slow:
+    video: "Video"
+    factor: float
+
+
+@dataclass(frozen=True)
+class Zoom:
+    video: "Video"
+    amount: float
+    position: tuple[str, str]
 
 
 @dataclass(frozen=True)
@@ -91,6 +106,13 @@ def _watched(video, wanted):
 
 def cut(video, wanted):
     span, start, length = _watched(video, wanted)
+    # Cutting before these gives the same picture, and lets the cut reach the
+    # recording itself, so that less of it is read.
+    if isinstance(video.made_by, Slow):
+        return slow(cut(video.made_by.video, span), video.made_by.factor)
+    if isinstance(video.made_by, Zoom):
+        before = video.made_by
+        return zoom(cut(before.video, span), before.amount, before.position)
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
@@ -109,6 +131,21 @@ def join(videos):
     return replace(videos[0], start=0, end=length, length=length, parts=parts,
                    has_audio=any(video.has_audio for video in videos),
                    made_by=Join(tuple(videos)))
+
+
+def slow(video, factor):
+    if not SLOWEST <= factor < 1:
+        raise ScriptError(f"slow needs a number between {SLOWEST} and 1; "
+                          "0.5 is half speed")
+    return replace(video, length=round(video.length / factor, 6),
+                   made_by=Slow(video, factor))
+
+
+def zoom(video, amount, position=("center", "center")):
+    if not 1 <= amount <= CLOSEST:
+        raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
+                          "2 makes everything twice as big")
+    return replace(video, made_by=Zoom(video, amount, position))
 
 
 def text(video, words, when=None, animation="pop", position=("bottom", "center"),
