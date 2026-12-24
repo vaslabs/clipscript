@@ -5,6 +5,15 @@
 *.webm
 *.avi
 
+# Neither is music
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.flac
+
 __pycache__/
 *.pyc
 
