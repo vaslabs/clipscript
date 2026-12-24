@@ -12,6 +12,8 @@ command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null \
     || fail "ffmpeg is not installed"
 
 # Changes when either the system's Python or the requirements change.
+extensions="${INSTAGRAMMER_EXTENSIONS:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/instagrammer/extensions}"
+personal="$extensions/requirements.txt"
 wanted="$(python3 --version; cat "$here/requirements.txt")"
 ready() { [ -x "$venv/bin/python" ] && [ "$(cat "$venv/.ready" 2>/dev/null)" = "$wanted" ]; }
 
@@ -28,6 +30,15 @@ if ! ready; then
         printf '%s\n' "$wanted" > "$venv/.ready"
     fi
     exec 9>&-
+fi
+
+# Packages for someone's own extensions are added to the same .venv. If that fails,
+# only the extensions that need them stop working.
+if [ -f "$personal" ] && ! cmp -s "$personal" "$venv/.ready-personal"; then
+    "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+        -r "$personal" >&2 \
+        || echo "warning: could not install $personal; extensions that need it won't work" >&2
+    cp "$personal" "$venv/.ready-personal"
 fi
 
 PYTHONPATH="$here" exec "$venv/bin/python" "$@"

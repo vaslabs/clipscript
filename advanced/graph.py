@@ -3,10 +3,11 @@ import re
 from pathlib import Path
 
 from advanced.layers import Layer
-from advanced.video import (Denoise, FadeOut, Join, Music, Mute, Slow, Source, Text,
+from advanced.video import (Denoise, FadeOut, Filtered, Join, Music, Mute, Slow, Source, Text,
                             Trim, Vertical, Zoom)
 from pipeline.caption import OVERLAY, frame_at, frame_timing
 from pipeline.media import file_url
+from pipeline.timeline import ScriptError
 
 VOICE_MODEL = (Path(__file__).resolve().parent.parent
                / "assets/models/leavened-quisling.rnnn")
@@ -60,7 +61,8 @@ class Graph:
                              + "".join(f"[{label}]" for label in labels))
         return labels if outputs > 1 else labels[0]
 
-    def _input(self, *args):
+    def input(self, *args):
+        """Adds ffmpeg arguments that open one input, and returns its number."""
         self.inputs += args
         self._input_count += 1
         return self._input_count - 1
@@ -71,13 +73,14 @@ class Graph:
                 Text: self._text, Slow: self._slow, Zoom: self._zoom,
                 Vertical: self._vertical,
                 Mute: self._mute, Denoise: self._denoise,
-                Music: self._music, FadeOut: self._fade_out}
+                Music: self._music, FadeOut: self._fade_out,
+                Filtered: self._filtered}
         return draw[type(video.made_by)](video, video.made_by)
 
     def _source(self, video, source):
         # Every use opens the recording again: sharing one input between uses
         # would make ffmpeg hold everything between them in memory.
-        index = self._input("-ss", f"{source.start:.6f}", "-t", f"{source.length:.6f}",
+        index = self.input("-ss", f"{source.start:.6f}", "-t", f"{source.length:.6f}",
                             "-i", file_url(source.path))
         return f"{index}:v:0", f"{index}:a:0" if video.has_audio else None
 
@@ -139,6 +142,20 @@ class Graph:
                                   f"{_even(before.height * whole)},setsar=1")
         return self.add([back, front], "overlay=(W-w)/2:(H-h)/2"), sound
 
+    def _filtered(self, video, filtered):
+        labels = []
+        for label, how in zip(self.visit(filtered.video), (filtered.picture, filtered.sound)):
+            if label and callable(how):
+                try:
+                    label = how(self, label, filtered.video)
+                except Exception as error:
+                    name = how.__module__.removeprefix("instagrammer_extension_")
+                    raise ScriptError(f"the extension {name} failed: {error}") from None
+            elif label and how:
+                label = self.add([label], how)
+            labels.append(label)
+        return tuple(labels)
+
     def _mute(self, video, mute):
         picture, sound = self.visit(mute.video)
         if sound:
@@ -158,7 +175,7 @@ class Graph:
 
     def _music(self, video, music):
         picture, sound = self.visit(music.video)
-        index = self._input("-t", f"{video.length:.6f}", "-i", file_url(music.path))
+        index = self.input("-t", f"{video.length:.6f}", "-i", file_url(music.path))
         # Mono is one center channel (FC), which goes to both sides in full;
         # ffmpeg's own conversion to stereo would make it quieter.
         exact = (f"aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC,"
@@ -187,7 +204,7 @@ class Graph:
         layer = Layer(text.video, text)
         # These frames are big and arrive long before they are needed, so
         # don't let ffmpeg collect many of them.
-        index = self._input(
+        index = self.input(
             "-thread_queue_size", "2", "-f", "rawvideo", "-pix_fmt", "rgba",
             "-r", str(video.fps), "-s", f"{video.width}x{video.height}", "-i", layer)
         moved = self.add([f"{index}:v"], frame_timing(video.fps, layer.first))

@@ -3,6 +3,7 @@ import difflib
 from dataclasses import dataclass
 from pathlib import Path
 
+from advanced import extension
 from advanced import video as videos
 from advanced.reader import (Keyword, LangError, Length, List, Node, Number,
                              String, Symbol, Time, Vector)
@@ -29,6 +30,11 @@ class Step:
     usage: str
     about: str
     run: object
+    # Only for extensions:
+    extension: bool = False
+    example: str = ""
+    uses: tuple = ()
+    problem: str = ""  # why it can't be used
 
 
 STEPS = {}
@@ -40,6 +46,20 @@ def step(name, usage, about):
         return run
     return register
 
+
+def load_extensions():
+    """Adds the extensions to STEPS, once. Built-in steps can't be replaced."""
+    if load_extensions.done:
+        return
+    load_extensions.done = True
+    for name, description, problem in extension.find():
+        if name in STEPS or name in SPECIAL:
+            continue
+        run, usage, about, example, uses = description or (None, "", "", "", ())
+        STEPS[name] = Step(usage, about, run, True, example, uses, problem)
+
+
+load_extensions.done = False
 
 _KINDS = {str: "text", float: "a number", Video: "a video", Range: "a range",
           Time: "a time", Length: "a length", Keyword: "an option"}
@@ -55,7 +75,7 @@ def kind(value):
 
 
 class Call:
-    """One use of a built-in step."""
+    """One use of a step."""
 
     def __init__(self, name, args, pos, script):
         self.name, self.args, self.pos, self.script = name, args, pos, script
@@ -64,11 +84,48 @@ class Call:
         return LangError(f"{message}; {self.name} is used like {STEPS[self.name].usage}",
                          pos)
 
-    def take(self, *types, optional=0):
+    def error(self, message, arg=None):
+        """A mistake in the script, at an argument or at the whole step."""
+        return LangError(message, arg.pos if arg else self.pos)
+
+    def file(self, index):
+        """The path of a file the script names, next to the script."""
+        path = self.script.folder / self.args[index].value
+        self.script.files.add(path)
+        if not path.is_file():
+            raise self.error(f"file not found: {path}", self.args[index])
+        return path
+
+    def position(self, arg):
+        """(vertical, horizontal) for an option such as :top-left."""
+        return _position(arg)
+
+    def _take_options(self, first, types):
+        """At most one of each type, in any order, with where each one is."""
+        found = [None] * len(types)
+        for arg in self.args[first:]:
+            for i, wanted in enumerate(types):
+                if isinstance(arg.value, wanted):
+                    if found[i]:
+                        raise self.wrong(f"there is already {_KINDS[wanted]}", arg.pos)
+                    found[i] = arg
+                    break
+            else:
+                raise self.wrong(f"{kind(arg.value)} is not expected here", arg.pos)
+        return found
+
+    def take(self, *types, optional=0, options=()):
         """The values of the arguments, which must be these types.
 
-        The last `optional` ones may be left out, and are then None.
+        The last `optional` ones may be left out, and are then None. `options` are
+        types that may follow in any order. Those come back as arguments, with a
+        .value and a .pos for error(), or None.
         """
+        if options and len(self.args) >= len(types):
+            for arg, wanted in zip(self.args, types):
+                self.check(arg, wanted)
+            return ([arg.value for arg in self.args[:len(types)]]
+                    + self._take_options(len(types), options))
         if not len(types) - optional <= len(self.args) <= len(types):
             count = (f"{len(types) - optional} or {len(types)}" if optional
                      else len(types))
@@ -282,11 +339,13 @@ def _text(call):
 
 class Script:
     def __init__(self, folder):
+        load_extensions()
         self.folder = Path(folder)
         self.files = set()  # everything the script reads
         self.values, self.functions = {}, {}
         self._probed = {}
         self._evaluations = 0
+        self._extensions_used = set()
 
     def probe(self, path):
         if path not in self._probed:
@@ -329,7 +388,10 @@ class Script:
             raise LangError("expected a name here", node.pos)
         name = node.value
         if (name in taken or name in self.values or name in self.functions
-                or name in STEPS or name in SPECIAL):
+                or name in SPECIAL or name in self._extensions_used
+                or name in STEPS and not STEPS[name].extension):
+            # Extensions may be replaced, so that adding one can't break an older
+            # script, but not after use: that could make a function call itself.
             raise LangError(f"the name {name} is already used", node.pos)
         return name
 
@@ -396,11 +458,15 @@ class Script:
         name = node.value
         if name in ("def", "defn"):
             raise LangError(f"{name} only works at the top level of a script", node.pos)
-        if name in self.functions or name in STEPS or name == "->":
-            return
         if name in params or name in self.values:
             raise LangError(f"{name} is not a step, so it can't come right after (",
                             node.pos)
+        if name in self.functions or name == "->":
+            return
+        if name in STEPS:
+            if STEPS[name].extension:
+                self._extensions_used.add(name)
+            return
         known = [*sorted(STEPS), *self.functions]
         raise LangError(f"unknown step {name}" + suggest(name, known)
                         + f"; the steps are {', '.join(known)}", node.pos)
@@ -445,8 +511,8 @@ class Script:
         return current.value
 
     def _call(self, name, args, pos):
-        if name in STEPS:
-            return STEPS[name].run(Call(name, args, pos, self))
+        if name not in self.functions:
+            return self._call_step(name, args, pos)
         function = self.functions[name]
         if len(args) != len(function.params):
             raise LangError(
@@ -460,14 +526,38 @@ class Script:
             raise
 
 
+    def _call_step(self, name, args, pos):
+        step = STEPS[name]
+        call = Call(name, args, pos, self)
+        if not step.extension:
+            return step.run(call)
+        if step.problem:
+            raise LangError(f"{name} can't be used: {step.problem}", pos)
+        try:
+            result = step.run(call)
+        except LangError:
+            raise
+        except ScriptError as error:
+            raise LangError(str(error), pos) from None
+        except Exception as error:
+            raise LangError(f"{name} failed: {error}", pos) from None
+        if not isinstance(result, Video):
+            raise LangError(f"{name} failed: it has to return a video", pos)
+        return result
+
+
 def evaluate(nodes, folder):
     return Script(folder).run(nodes)
 
 
 def describe_steps():
     """Everything a script can use, for people and for Claude."""
+    load_extensions()
     lines = []
     for name, step in STEPS.items():
+        if step.problem:
+            lines += [f"{name} can't be used: {step.problem}", ""]
+            continue
         lines += [step.usage, f"    {step.about}"]
         if name == "text":
             for setting in ("position", "animation", "size"):
@@ -475,6 +565,11 @@ def describe_steps():
                                  if kind == setting)
                 lines.append(f"    {setting}: {words}")
             lines.append('    color: a hex code such as "#ffd400"')
+        if step.extension:
+            lines.append(f"    Extension. Example: {step.example}")
+        for used in step.uses:
+            lines.append(f"    Uses {used.name} ({used.licence or 'no licence'}), "
+                         f"{used.source}")
         lines.append("")
     return "\n".join([
         "Steps. The video comes first, so inside (-> video ...) it is left out:", "",

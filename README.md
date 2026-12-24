@@ -138,6 +138,23 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
 - **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
 - It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
+### Extensions
+
+Need a step that doesn't exist? Add one as a single file in `extensions/`. [`black_and_white.py`](extensions/black_and_white.py) is the smallest example, and [`logo.py`](extensions/logo.py) has options and a file of its own:
+
+```clojure
+(def rec (video "recording.mkv"))
+
+(-> rec
+    (cut [04:02 04:09.5])
+    black-and-white
+    (logo "logo.png" 0.2 :top-right))
+```
+
+- Each one says what it does, gives an example, and lists the source and licence of anything it uses. Without that, it won't run.
+- `./steps.sh` lists them with the built-in steps.
+- To keep one to yourself, put it in `~/.config/instagrammer/extensions/`. Python packages it needs go in a `requirements.txt` there.
+
 ### Helpers
 
 ```bash

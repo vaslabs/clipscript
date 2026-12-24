@@ -26,7 +26,7 @@
 - [x] Tests, implement, commit, stop for review
 
 ### Task 2: Extensions
-- [ ] Loader, metadata and licence checks, personal folder, one real extension as the model; commit, stop for review
+- [x] Loader, metadata and licence checks, personal folder, one real extension as the model; commit, stop for review
 
 ### Task 3: Skill and plugin
 - [ ] Skill, plugin files, merge request steps, trials with fresh agents; commit, stop for review

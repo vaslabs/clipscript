@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
 from advanced.evaluate import evaluate
 from advanced.reader import LangError, read
 from pipeline.media import probe
@@ -175,6 +177,7 @@ class Readme(unittest.TestCase):
                             "sine=d=300", str(folder / "recording.mkv")], check=True)
             make_track(folder / "track.mkv", 5)
             (folder / "track.mkv").rename(folder / "track.mp3")
+            Image.new("RGBA", (64, 32), "white").save(folder / "logo.png")
             for example in examples:
                 with self.subTest(example):
                     (folder / "goal.clj").write_text(example)

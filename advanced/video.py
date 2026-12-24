@@ -55,6 +55,15 @@ class Vertical:
 
 
 @dataclass(frozen=True)
+class Filtered:
+    """Made by an extension; see advanced.extension.filtered."""
+    video: "Video"
+    picture: object
+    sound: object
+    steady: bool
+
+
+@dataclass(frozen=True)
 class Text:
     video: "Video"
     caption: Caption  # what it says and how it looks
@@ -149,6 +158,9 @@ def cut(video, wanted):
         return zoom(cut(before.video, span), before.amount, before.position)
     if isinstance(video.made_by, Vertical):
         return vertical(cut(video.made_by.video, span), video.made_by.fit)
+    if isinstance(video.made_by, Filtered) and video.made_by.steady:
+        before = cut(video.made_by.video, span)
+        return filtered(before, replace(video.made_by, video=before))
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
@@ -212,6 +224,17 @@ def vertical(video, fit=("center", "center")):
     return replace(video, width=width, height=height, made_by=Vertical(video, fit))
 
 
+def filtered(video, how):
+    return replace(video, made_by=how)
+
+
+def margins_y(video):
+    """Top and bottom margins for a phone-shaped video, or None for any other."""
+    if video.width * VERTICAL_SIZE[1] <= video.height * VERTICAL_SIZE[0]:
+        return round(video.height * COVERED_TOP), round(video.height * COVERED_BOTTOM)
+    return None
+
+
 def text(video, words, when=None, animation="pop", position=("bottom", "center"),
          size="default", color=None):
     start, length = 0, video.length
@@ -219,8 +242,5 @@ def text(video, words, when=None, animation="pop", position=("bottom", "center")
         _, start, length = _watched(video, when)
     looks = {"size": size} if color is None else {"size": size, "color": color}
     caption = Caption(start, start + length, 0, words, animation, *position, **looks)
-    margins = None
-    if video.width * VERTICAL_SIZE[1] <= video.height * VERTICAL_SIZE[0]:
-        margins = (round(video.height * COVERED_TOP), round(video.height * COVERED_BOTTOM))
-    sprite = layout(caption, video.width, video.height, margins)
+    sprite = layout(caption, video.width, video.height, margins_y(video))
     return replace(video, made_by=Text(video, caption, sprite, start, length))

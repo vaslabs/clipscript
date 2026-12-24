@@ -95,6 +95,8 @@ class Steps(Helpers):
         self.assertEqual(result.returncode, 0, result.stderr)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for name, step in STEPS.items():
+            if step.extension:
+                continue  # they describe themselves in steps.sh
             with self.subTest(name):
                 self.assertIn(step.usage, result.stdout)
                 self.assertIn(step.about, result.stdout)
