@@ -5,24 +5,51 @@ import sys
 
 from PIL import Image
 
+from pipeline.animate import state
 from pipeline.media import check_output, encode, file_url, probe
 from pipeline.render import layout
 from pipeline.timeline import ScriptError, check_within, parse_captions
 
 
+def compose(sprites, size):
+    """Draws (sprite, state) pairs onto one transparent frame."""
+    frame = Image.new("RGBA", size, (0, 0, 0, 0))
+    for sprite, how in sprites:
+        image = sprite.image if how.reveal == 1 else sprite.revealed(how.reveal)
+        x = sprite.x + how.dx * size[0]
+        y = sprite.y + how.dy * size[1]
+        if how.scale != 1:
+            scaled = [round(side * how.scale) for side in image.size]
+            if min(scaled) < 1:
+                continue
+            x += (image.width - scaled[0]) / 2
+            y += (image.height - scaled[1]) / 2
+            image = image.resize(scaled, Image.Resampling.BICUBIC)
+        if how.alpha != 1:
+            image = image.copy()
+            image.putalpha(image.getchannel("A").point(lambda a: a * how.alpha))
+        x, y = round(x), round(y)
+        # Moving text may be partly or fully outside the frame.
+        inside = (max(0, -x), max(0, -y),
+                  min(image.width, size[0] - x), min(image.height, size[1] - y))
+        if inside[0] < inside[2] and inside[1] < inside[3]:
+            frame.alpha_composite(image.crop(inside), (max(0, x), max(0, y)))
+    return frame
+
+
 def caption_frames(placed, info):
     """Yields transparent RGBA frames, up to the end of the last caption."""
+    size = info.width, info.height
     last = min(info.duration, max(caption.end for caption, _ in placed))
     previous, data = None, b""
     for number in range(math.ceil(last * info.fps)):
         time = number / info.fps
-        visible = [i for i, (caption, _) in enumerate(placed)
+        visible = [(i, state(caption.animation, float(time - caption.start),
+                             caption.end - caption.start, len(caption.text)))
+                   for i, (caption, _) in enumerate(placed)
                    if caption.start <= time < caption.end]
         if visible != previous:
-            frame = Image.new("RGBA", (info.width, info.height), (0, 0, 0, 0))
-            for i in visible:
-                sprite = placed[i][1]
-                frame.alpha_composite(sprite.image, (sprite.x, sprite.y))
+            frame = compose([(placed[i][1], how) for i, how in visible], size)
             previous, data = visible, frame.tobytes()
         yield data
 

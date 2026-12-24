@@ -60,10 +60,10 @@ All animation names parse, but text is drawn static until task 3.
 ### Task 3: Animations
 **Files:** `pipeline/animate.py`, `pipeline/caption.py`, `tests/test_animate.py`
 
-**Produces:** `animate.state(name, elapsed, duration) -> State(alpha, dx, dy, scale, reveal)`
+**Produces:** `animate.state(name, elapsed, duration, characters) -> State(alpha, dx, dy, scale, reveal)`
 
-- [ ] Tests: every animation ends its entrance at alpha 1, offset 0, scale 1, reveal 1; each differs from `none` at the start; entrance and exit shrink to fit very short captions
-- [ ] Implement, pass, commit, stop for review
+- [x] Tests: every animation ends its entrance at alpha 1, offset 0, scale 1, reveal 1; each differs from `none` at the start; entrance and exit shrink to fit very short captions
+- [x] Implement, pass, commit, stop for review
 
 ### Task 4: One command and README
 **Files:** `make-video.sh`, `README.md`, `examples/cuts.txt`, `examples/captions.txt`

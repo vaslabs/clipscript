@@ -1,5 +1,6 @@
 """Drawing caption text."""
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -11,6 +12,8 @@ FONT = Path(__file__).resolve().parent.parent / "assets/fonts/Montserrat-Bold.ot
 # Text height and top/bottom margin, as a share of the frame's shorter side.
 TEXT_SIZE = {"small": 0.05, "default": 0.075, "big": 0.12}
 MARGIN_Y = 0.07
+# Distance between lines, as a share of the text height.
+LINE_HEIGHT = 1.2
 # Left/right margin, as a share of the width; text wraps to what is left.
 MARGIN_X = 0.05
 
@@ -18,10 +21,38 @@ _measure = ImageDraw.Draw(Image.new("L", (1, 1)))
 
 
 @dataclass(frozen=True)
+class Line:
+    text: str
+    x: float
+    baseline: float
+
+
+@dataclass(frozen=True)
 class Sprite:
+    """Drawn text and the position of its top-left corner when at rest."""
     image: Image.Image
     x: int
     y: int
+    lines: tuple[Line, ...]
+    style: dict
+
+    def revealed(self, share):
+        """The image with only the first `share` of its characters drawn."""
+        count = round(share * sum(len(line.text) for line in self.lines))
+        shown = []
+        for line in self.lines:
+            shown.append(replace(line, text=line.text[:count]))
+            count = max(0, count - len(line.text))
+        return _draw(shown, self.image.size, self.style)
+
+
+def _draw(lines, size, style):
+    image = Image.new("RGBA", size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    for line in lines:
+        if line.text:
+            draw.text((line.x, line.baseline), line.text, anchor="ls", **style)
+    return image
 
 
 @cache
@@ -76,23 +107,29 @@ def layout(caption, width, height):
     size = round(min(width, height) * TEXT_SIZE[caption.size])
     while True:
         font, stroke = _font(size), max(1, round(size * 0.09))
-        text = "\n".join(_balanced_wrap(caption.text, font, room_x - 2 * stroke))
-        style = dict(font=font, stroke_width=stroke, spacing=size * 0.15,
-                     align=caption.horizontal)
-        left, top, right, bottom = _measure.multiline_textbbox((0, 0), text, **style)
-        left, top = int(left) - 1, int(top) - 1
-        w, h = int(right) + 1 - left, int(bottom) + 1 - top
+        texts = _balanced_wrap(caption.text, font, room_x - 2 * stroke)
+        widths = [font.getlength(text) for text in texts]
+        align = {"left": 0, "center": 0.5, "right": 1}[caption.horizontal]
+        lines = [Line(text, (max(widths) - used) * align, i * size * LINE_HEIGHT)
+                 for i, (text, used) in enumerate(zip(texts, widths))]
+        boxes = [_measure.textbbox((line.x, line.baseline), line.text, font=font,
+                                   anchor="ls", stroke_width=stroke)
+                 for line in lines]
+        left = math.floor(min(box[0] for box in boxes)) - 1
+        top = math.floor(min(box[1] for box in boxes)) - 1
+        w = math.ceil(max(box[2] for box in boxes)) + 1 - left
+        h = math.ceil(max(box[3] for box in boxes)) + 1 - top
         if w <= room_x and h <= room_y:
             break
         size = int(size * 0.92)
         if size < 6:
             raise ScriptError("the caption is too long to fit in the frame")
-    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(image).multiline_text((-left, -top), text, fill=caption.color,
-                                         stroke_fill=_outline(caption.color),
-                                         **style)
+    lines = tuple(Line(line.text, line.x - left, line.baseline - top)
+                  for line in lines)
+    style = dict(font=font, stroke_width=stroke, fill=caption.color,
+                 stroke_fill=_outline(caption.color))
     x = {"left": margin_x, "center": (width - w) // 2,
          "right": width - margin_x - w}[caption.horizontal]
     y = {"top": margin_y, "center": (height - h) // 2,
          "bottom": height - margin_y - h}[caption.vertical]
-    return Sprite(image, x, y)
+    return Sprite(_draw(lines, (w, h), style), x, y, lines, style)
