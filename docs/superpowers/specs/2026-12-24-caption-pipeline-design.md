@@ -37,6 +37,8 @@ captions.txt (times in the staged video):
 ## Constraints
 - Do not open the user's recording during development; test on generated clips.
 - Video files are never committed.
+- Python packages go in a project `.venv` the scripts create themselves; only
+  ffmpeg and Python 3 must be installed.
 
 ## Non-goals
 - Vertical (9:16) reframing. The recording's shape is kept.

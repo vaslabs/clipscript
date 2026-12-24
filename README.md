@@ -8,7 +8,7 @@ recording.mkv ── cuts.txt ──▶ staged.mp4 ── captions.txt ──▶
 
 ## Quick start
 
-You need `ffmpeg`, Python 3 and Pillow (`pip install -r requirements.txt`).
+You need `ffmpeg` and Python 3. Everything else is set up in a local `.venv` the first time you run a script.
 
 **1. Pick the good parts.** Put them in `cuts.txt`, in the order you want them:
 
@@ -82,7 +82,7 @@ Only the time and the text are required:
 ## Tests
 
 ```bash
-python3 -m unittest
+./test.sh
 ```
 
 GitLab runs these on every push.

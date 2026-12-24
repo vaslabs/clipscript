@@ -10,7 +10,6 @@ test:
   before_script:
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
-    - pip install --quiet --root-user-action=ignore -r requirements.txt
   script:
     - ffmpeg -version | head -1
-    - python3 -m unittest -v
+    - ./test.sh -v
