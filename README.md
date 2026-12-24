@@ -8,7 +8,7 @@ recording.mkv ── cuts.txt ──▶ staged.mp4 ── captions.txt ──▶
 
 ## Quick start
 
-You need `ffmpeg`, Python 3 and Pillow (`pip install pillow`).
+You need `ffmpeg`, Python 3 and Pillow (`pip install -r requirements.txt`).
 
 **1. Pick the good parts.** Put them in `cuts.txt`, in the order you want them:
 
@@ -78,5 +78,7 @@ Only the time and the text are required:
 ```bash
 python3 -m unittest
 ```
+
+GitLab runs these on every push.
 
 Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), under the SIL Open Font License.
