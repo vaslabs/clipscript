@@ -2,11 +2,12 @@
 import argparse
 import sys
 
+from pipeline.join import exact_picture, exact_sound, frame_counts, join_filters
 from pipeline.media import check_output, encode, file_url, probe
 from pipeline.timeline import ScriptError, check_within, format_time, parse_cuts
 
 
-def cut_and_join(source, cuts, has_audio):
+def cut_and_join(source, cuts, info):
     """Returns ffmpeg inputs, and a filter graph that joins them as [v] and [a]."""
     # Opening the source once per cut lets ffmpeg jump straight to each one
     # instead of decoding a long recording from the beginning.
@@ -14,11 +15,15 @@ def cut_and_join(source, cuts, has_audio):
     for cut in cuts:
         inputs += ["-ss", f"{cut.start:.6f}", "-t", f"{cut.end - cut.start:.6f}",
                    "-i", file_url(source)]
-    pads = "".join(f"[{i}:v:0]" + (f"[{i}:a:0]" if has_audio else "")
-                   for i in range(len(cuts)))
-    audio = int(has_audio)
-    graph = f"{pads}concat=n={len(cuts)}:v=1:a={audio}[v]" + "[a]" * audio
-    return inputs, graph
+    counts = frame_counts([cut.end - cut.start for cut in cuts], info.fps)
+    filters = []
+    for kind, exact, join in zip("va" if info.has_audio else "v",
+                                 (exact_picture, exact_sound), join_filters(len(cuts))):
+        filters += [f"[{i}:{kind}:0]{exact(count, info.fps)}[{kind}{i}]"
+                    for i, count in enumerate(counts)]
+        pads = "".join(f"[{kind}{i}]" for i in range(len(cuts)))
+        filters.append(f"{pads}{join}[{kind}]")
+    return inputs, ";".join(filters)
 
 
 def total_length(cuts):
@@ -30,7 +35,7 @@ def stage(source, cuts_path, output):
     cuts = parse_cuts(cuts_path)
     info = probe(source)
     check_within(cuts, info.duration, cuts_path)
-    inputs, graph = cut_and_join(source, cuts, info.has_audio)
+    inputs, graph = cut_and_join(source, cuts, info)
     audio = ["-map", "[a]"] if info.has_audio else []
     encode([*inputs, "-filter_complex", graph, "-map", "[v]", *audio], output)
     return len(cuts), total_length(cuts)

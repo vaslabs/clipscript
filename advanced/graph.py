@@ -6,6 +6,7 @@ from advanced.layers import Layer
 from advanced.video import (Denoise, FadeOut, Filtered, Join, Music, Mute, Slow, Source, Text,
                             Trim, Vertical, Zoom)
 from pipeline.caption import OVERLAY, frame_at, frame_timing
+from pipeline.join import exact_picture, exact_sound, frame_counts, join_filters
 from pipeline.media import file_url
 from pipeline.timeline import ScriptError
 
@@ -89,8 +90,10 @@ class Graph:
         # Half a frame early, so rounded timestamps can't fall on the wrong side.
         half = float(1 / video.fps / 2)
         start, end = trim.start, trim.start + trim.length
+        # Some versions of ffmpeg forget the frame rate after setpts, and then use 25.
         picture = self.add([picture], f"trim=start={max(0, start - half):.6f}:"
-                                      f"end={end - half:.6f},setpts=PTS-STARTPTS")
+                                      f"end={end - half:.6f},setpts=PTS-STARTPTS,"
+                                      f"fps={video.fps}")
         if sound:
             sound = self.add([sound], f"atrim=start={start:.6f}:end={end:.6f},"
                                       "asetpts=PTS-STARTPTS")
@@ -213,8 +216,9 @@ class Graph:
     def _join(self, video, join):
         shape = (video.width, video.height, video.fps)
         same = all((v.width, v.height, v.fps) == shape for v in join.videos)
-        pads = []
-        for part in join.videos:
+        pictures, sounds = [], []
+        counts = frame_counts([part.length for part in join.videos], video.fps)
+        for part, count in zip(join.videos, counts):
             picture, sound = self.visit(part)
             if same:
                 # Only parts whose pixels have the same shape can be joined.
@@ -223,15 +227,14 @@ class Graph:
                 w, h = video.width, video.height
                 picture = self.add(
                     [picture], f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={video.fps}")
-            pads.append(picture)
+                               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+            pictures.append(self.add([picture], exact_picture(count, video.fps)))
             if video.has_audio:
-                pads.append(sound or self.add(
-                    [], f"anullsrc=r=48000:cl=stereo,atrim=duration={part.length:.6f}"))
-        concat = f"concat=n={len(join.videos)}:v=1:a={int(video.has_audio)}"
-        if video.has_audio:
-            return tuple(self.add(pads, concat, outputs=2))
-        return self.add(pads, concat), None
+                sound = sound or self.add([], "anullsrc=r=48000:cl=stereo")
+                sounds.append(self.add([sound], exact_sound(count, video.fps)))
+        picture, sound = join_filters(len(counts))
+        return (self.add(pictures, picture),
+                self.add(sounds, sound) if video.has_audio else None)
 
 
 def build(video):

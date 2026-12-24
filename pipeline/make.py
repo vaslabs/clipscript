@@ -17,7 +17,7 @@ def make(recording, clip_path, output):
     check_within(cuts, info.duration, clip_path)
     placed = place(captions, info, clip_path)
 
-    args, graph = cut_and_join(recording, cuts, info.has_audio)
+    args, graph = cut_and_join(recording, cuts, info)
     picture, frames = "[v]", ()
     if placed:
         args += frames_input(info)
