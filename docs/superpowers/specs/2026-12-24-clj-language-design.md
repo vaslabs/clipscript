@@ -75,6 +75,10 @@ It borrows Clojure's look. It is not Clojure and needs no Java.
 - Names must be defined before use, so recursion is impossible. Redefining a
   name, or a built-in, is an error.
 
+- Functions and steps are not values: they can't be passed as arguments, named with
+  `def` or returned. With no recursion either, the language is deliberately not
+  Turing complete, and every script finishes evaluating.
+
 A script is any number of definitions, then exactly one expression that gives a
 video. That video is the output.
 
