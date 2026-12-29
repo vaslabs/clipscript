@@ -41,6 +41,16 @@ function content() {
         </div>
       </Card>
     )
+    case 'unfit': return (
+      <Card title="This file doesn't fit your cuts">
+        <p>{now.reason} <Safe /></p>
+        <dl class="facts num"><dt>Before</dt><dd>{looks(now.media)}</dd></dl>
+        <div class="row">
+          <button class="btn main" onClick={() => chooseFile('video')}>Choose another file</button>
+          <button class="btn" onClick={() => { dialog.value = { kind: 'export' } }}>Export zip</button>
+        </div>
+      </Card>
+    )
     case 'different': return (
       <Card title="Is this the same recording?">
         <dl class="facts num">

@@ -1,6 +1,6 @@
 /** Everything Studio keeps, all of it in this browser. */
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
-import { type Id, parseProject, type Project } from '../model/project.ts'
+import { type Id, type Media, parseProject, type Project } from '../model/project.ts'
 
 /** Where a project's file is: Chrome's pointer to it on disk, or a copy kept here. */
 export type StoredFile = {
@@ -17,7 +17,7 @@ export type ProjectSummary = {
   /** In all of its clips. */
   cuts: number
   /** The first recording, to recognise the same file later. */
-  recording?: { name: string; size: number; lastModified: number }
+  recording?: Media
   /** True if it can't be opened. */
   damaged: boolean
 }
@@ -103,8 +103,7 @@ function summary(stored: unknown): ProjectSummary {
     updatedAt: typeof from.updatedAt === 'string' ? from.updatedAt : '',
     cuts: clips.reduce((sum, one) => sum + (Array.isArray(one?.parts) ? one.parts.length : 0), 0),
     damaged: isDamaged(stored),
-    ...(recording ? { recording: { name: recording.name, size: recording.size,
-      lastModified: recording.lastModified } } : {}),
+    ...(recording ? { recording } : {}),
   }
 }
 

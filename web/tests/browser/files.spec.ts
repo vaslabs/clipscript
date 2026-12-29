@@ -348,3 +348,60 @@ test('what slow motion needs to know about a recording is stored with it', async
   // MKV files count in milliseconds.
   expect(stored).toMatchObject({ timescale: 1000, fps: [60, 1], hasAudio: true })
 })
+
+test('nothing can be marked while the player hangs', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, SECOND, 'i', SECOND, 'o', SECOND, 'i', SECOND)
+  // A player that never arrives, as with a disk that has gone to sleep.
+  await page.locator('video').evaluate((video) =>
+    Object.defineProperty(video, 'seeking', { value: true, configurable: true }))
+  await page.waitForTimeout(1100)
+  for (const key of ['o', 'i', ']']) {
+    await press(page, key)
+    await expect(page.getByRole('status')).toContainText('The picture is still loading.')
+    await press(page, 'Escape')
+    await expect(page.getByRole('status')).toContainText('Cut starts at 00:03.000')
+  }
+  expect(await cutTimes(page)).toEqual(['00:01 – 00:02'])
+  await page.locator('video').evaluate((video) => Reflect.deleteProperty(video, 'seeking'))
+  await press(page, 'o')
+  expect(await cutTimes(page)).toEqual(['00:01 – 00:02', '00:03 – 00:04'])
+})
+
+/** A shorter recording with the same name and size. */
+function shorter(): string {
+  const path = join(mkdtempSync(join(folder, 'shorter-')), 'match.mkv')
+  makeRecording(path, 5)
+  appendFileSync(path, Buffer.alloc(statSync(recording).size - statSync(path).size))
+  return path
+}
+
+test('a file finds the project it fits, not just the newest', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS)
+  await expectSaved(page)
+  await page.getByTestId('file').setInputFiles(shorter())
+  await page.getByRole('button', { name: 'Start a new project' }).click()
+  await expect(cuts(page)).toHaveCount(0)
+  await press(page, 'i', SECOND, 'o')
+  await expectSaved(page)
+  const copy = join(mkdtempSync(join(folder, 'copy-')), 'match.mkv')
+  copyFileSync(recording, copy)
+  utimesSync(copy, new Date(), new Date(statSync(recording).mtimeMs - 86_400_000))
+  await openRecording(page, copy)
+  await expect(page.getByRole('status')).toContainText('Continuing match, 2 cuts.')
+})
+
+test("a file that is too short for the cuts is not called unreachable", async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, 'l', 'i', SECOND, 'o')
+  await expect(cuts(page)).toHaveCount(1)
+  await expectSaved(page)
+  await page.getByTestId('file').setInputFiles(shorter())
+  await page.getByRole('button', { name: 'Use this one anyway' }).click()
+  await expect(page.getByRole('heading', { name: "This file doesn't fit your cuts" })).toBeVisible()
+  await expect(page.getByText('The recording is only 00:05 long.')).toBeVisible()
+  await expect(page.getByText('Your 1 cut is safe.')).toBeVisible()
+  await page.getByTestId('file').setInputFiles(recording)
+  await expect(cuts(page)).toHaveCount(1)
+})

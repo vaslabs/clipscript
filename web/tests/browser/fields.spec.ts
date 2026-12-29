@@ -66,3 +66,18 @@ test('leaving a time box without typing changes nothing', async ({ page }) => {
   await clickAt(page, 4)
   await expect(clock(page)).toHaveValue(/^00:0(3\.9|4\.0)/)
 })
+
+test('Escape in a time box puts the old time back', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, SECOND, 'i', SECOND, 'o')
+  const start = page.getByLabel('Start', { exact: true })
+  for (const box of [start, clock(page)]) {
+    const before = await box.inputValue()
+    await box.click()
+    await page.keyboard.type('00:00.5')
+    await press(page, 'Escape')
+    await expect(box).not.toBeFocused()
+    await expect(box).toHaveValue(before)
+  }
+  expect(await cutTimes(page)).toEqual(['00:01 – 00:02'])
+})

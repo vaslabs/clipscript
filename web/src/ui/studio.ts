@@ -25,6 +25,8 @@ export type Screen =
   | { kind: 'cant-play'; name: string; reason: player.Reason }
   | { kind: 'permission'; media: Media; handle: FileSystemFileHandle }
   | { kind: 'missing'; media: Media }
+  /** The chosen file can be read, but it ends before a cut does, for example. */
+  | { kind: 'unfit'; media: Media; reason: string }
   /** `facts` are there if the file was opened to compare it. */
   | { kind: 'different'; media: Media; chosen: Chosen; facts?: player.Facts }
   /** The file can't be read any more, or the player gave up on it. */
@@ -176,8 +178,14 @@ export function dragEdge(partId: Id, edge: 'start' | 'end') {
 
 // Cuts
 
+/** Says so if the picture is not at the moment that the clock shows. */
+function behind(): boolean {
+  if (player.behind()) say('The picture is still loading. Wait for it, then try again.', { bad: true })
+  return player.behind()
+}
+
 export function startCut(): void {
-  if (lookOnly()) return
+  if (lookOnly() || behind()) return
   quiet()
   mark.value = player.time.value
 }
@@ -185,7 +193,7 @@ export function startCut(): void {
 export function forgetMark(): void { mark.value = null }
 
 export function endCut(): void {
-  if (lookOnly()) return
+  if (lookOnly() || behind()) return
   const start = mark.value
   const end = player.endHere()
   if (start === null) return say('Press I where the cut starts, then O where it ends.', { bad: true })
@@ -275,6 +283,7 @@ export function retime(edge: 'start' | 'end', to: number, where: string, id = se
 }
 
 export function retimeHere(edge: 'start' | 'end'): void {
+  if (behind()) return
   retime(edge, edge === 'end' ? player.endHere() : player.time.value, 'here')
 }
 
@@ -404,7 +413,7 @@ export async function followAddress(): Promise<void> {
 }
 
 const waitsForFile = () =>
-  ['missing', 'permission', 'different', 'cant-play', 'lost'].includes(screen.value.kind)
+  ['missing', 'permission', 'different', 'cant-play', 'lost', 'unfit'].includes(screen.value.kind)
 
 export async function openChosen(chosen: Chosen | null): Promise<void> {
   if (!chosen) return
@@ -428,7 +437,15 @@ async function openRecording(chosen: Chosen): Promise<void> {
   // its last change may differ, because copying a file changes it. It only picks between projects.
   const alike = projects.value.filter(({ damaged, recording: one }) =>
     !damaged && one?.name === file.name && one.size === file.size)
-  const known = alike.find((one) => one.recording!.lastModified === file.lastModified) ?? alike[0]
+  let fitting = alike
+  if (alike.length > 1) {
+    const now = attempt
+    const facts = await player.inspect(file).catch(() => null)
+    if (now !== attempt) return
+    if (facts) fitting = alike.filter((one) => !looksDifferent(one.recording!, facts))
+  }
+  const known = fitting.find((one) => one.recording!.lastModified === file.lastModified)
+    ?? fitting[0] ?? alike[0]
   if (!known) return startNew(chosen)
   if (known.id !== project.value?.id) await openProject(known.id, chosen)
   else if (known.recording!.lastModified === file.lastModified)
@@ -646,9 +663,13 @@ export async function useRecording(chosen: Chosen, sure = false): Promise<void> 
       screen.value = { kind: 'cant-play', name: file.name, reason: error.reason }
       return
     }
+    if (error instanceof EditError) {
+      quiet()
+      screen.value = { kind: 'unfit', media, reason: error.message }
+      return
+    }
     screen.value = { kind: 'missing', media }
-    say(error instanceof EditError
-      ? `That file doesn't fit your cuts. ${error.message}` : explain(error), { bad: true })
+    say(explain(error), { bad: true })
   }
 }
 

@@ -193,7 +193,7 @@ function rows(parts: readonly Part[]): number[] {
 }
 
 /** Below these widths in pixels, a block has no room for handles or for its number. */
-const HANDLES_FROM = 40
+const HANDLES_FROM = 30
 const NUMBER_FROM = 18
 
 function CloseUp() {

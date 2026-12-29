@@ -73,6 +73,10 @@ function TimeField({ id, edge, label, shortcut, at }:
       </div>
       <input id={`cut-${edge}`} class="field num" value={fullTime(at)} disabled={readOnly.value}
         autocomplete="off" spellcheck={false} onBlur={apply}
+        onKeyDown={(event) => {
+          // The page's own handler then leaves the field.
+          if (event.key === 'Escape') event.currentTarget.value = before.current
+        }}
         onFocus={(event) => {
           before.current = event.currentTarget.value
           event.currentTarget.select()

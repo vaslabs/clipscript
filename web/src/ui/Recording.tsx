@@ -97,6 +97,10 @@ function Clocks() {
       <label class="clock">
         <span>Recording</span>
         <input ref={now} class="field" autocomplete="off" spellcheck={false}
+          onKeyDown={(event) => {
+            // The page's own handler then leaves the field.
+            if (event.key === 'Escape') event.currentTarget.value = before.current
+          }}
           title="Type a time, like 31:09 or 3109" aria-label="Recording time. Type to jump"
           onFocus={(event) => {
             pause()

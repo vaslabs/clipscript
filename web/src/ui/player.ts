@@ -80,15 +80,33 @@ function ready(file: Blob): Promise<void> {
 /** Counts openings, so that one that was given up can't come back later. */
 let loads = 0
 
+async function openFile(file: Blob): Promise<Recording> {
+  const { CantOpen, Recording } = await import('../media/source.ts')
+  return Recording.open(file).catch((error: unknown) => {
+    console.warn(error)
+    throw error instanceof CantOpen ? new CantPlay(error.reason) : error
+  })
+}
+
+function factsOf(opened: Recording): Facts {
+  const { width, height, hasAudio, timescale } = opened
+  return { duration: floorToMillisecond(opened.duration), width, height, fps: toRate(opened.fps),
+    hasAudio, timescale }
+}
+
+/** What a file says about itself, without showing it. Throws CantPlay. */
+export async function inspect(file: Blob): Promise<Facts> {
+  const opened = await openFile(file)
+  const facts = factsOf(opened)
+  opened.close()
+  return facts
+}
+
 /** Shows a file. Throws CantPlay. Length and frame rate come from the file, not the player. */
 export async function load(file: Blob): Promise<Facts> {
   unload()
   const mine = ++loads
-  const { CantOpen, Recording } = await import('../media/source.ts')
-  const opened = await Recording.open(file).catch((error: unknown) => {
-    console.warn(error)
-    throw error instanceof CantOpen ? new CantPlay(error.reason) : error
-  })
+  const opened = await openFile(file)
   try {
     if (mine === loads) await ready(file)
     if (mine !== loads) throw new Error('This file is no longer wanted.')
@@ -96,17 +114,16 @@ export async function load(file: Blob): Promise<Facts> {
     opened.close()
     throw error
   }
-  const { width, height, hasAudio } = opened
-  const rate = toRate(opened.fps)
+  const facts = factsOf(opened)
+  const { width, height, hasAudio } = facts
   offset = opened.playerOffset
   audible.value = !hasAudio || opened.canPlaySound
   reader.value = opened
   source = file
-  shape.value = { width, height, rate }
-  duration.value = floorToMillisecond(opened.duration)
+  shape.value = { width, height, rate: facts.fps }
+  duration.value = facts.duration
   showFrame(0)
-  return { duration: duration.value, width, height, fps: rate, hasAudio,
-    timescale: opened.timescale }
+  return facts
 }
 
 export function unload(): void {
@@ -155,9 +172,14 @@ function jump(frame: number): void {
   if (video.seeking) { wanted = frame; return }
   wanted = null
   goal = { frame, again: 0 }
+  jumped = performance.now()
   video.currentTime = middleOf(frame)
   watch()
 }
+
+/** True if the picture has been behind the clock for so long that people would mark blindly. */
+export const behind = () => video.seeking && performance.now() - jumped > 1000
+let jumped = 0
 
 const TOO_LONG = 3000
 let watching: ReturnType<typeof setTimeout> | undefined

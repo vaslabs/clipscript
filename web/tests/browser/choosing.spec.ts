@@ -53,9 +53,9 @@ test('blocks have their true width, and short ones have no handles', async ({ pa
   await press(page, SECOND, 'i', SECOND, 'o')
   const lane = (await page.getByTestId('close-up').boundingBox())!
   expect((await block(page, 2).boundingBox())!.width).toBeCloseTo(lane.width / 30, 0)
-  await expect(page.getByTestId('close-up').locator('.hd')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show less time' }).click()
   await expect(page.getByTestId('close-up').locator('.hd')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Show more time' }).click()
+  await expect(page.getByTestId('close-up').locator('.hd')).toHaveCount(0)
 })
 
 test('Delete removes the cut that has the focus', async ({ page }) => {
