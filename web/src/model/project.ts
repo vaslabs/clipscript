@@ -1,0 +1,462 @@
+import {
+  cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
+  lengthsThrough,
+} from './time.ts'
+
+export type Id = string
+export type Project = {
+  format: 'clipscript-project'
+  version: 1
+  id: Id
+  name: string
+  /** ISO 8601, like updatedAt. */
+  createdAt: string
+  updatedAt: string
+  media: Media[]
+  /** Several edits of the same footage; one script each. */
+  clips: Clip[]
+}
+export type Media = {
+  id: Id
+  kind: MediaKind
+  name: string
+  size: number
+  lastModified: number
+  duration?: number
+  width?: number
+  height?: number
+  fps?: [number, number]
+  hasAudio?: boolean
+}
+export type MediaKind = 'recording' | 'music' | 'image'
+export type Clip = { id: Id; name: string; parts: Part[]; finish: Effect[] }
+export type Part = { id: Id; mediaId: Id; start: number; end: number; effects: Effect[] }
+export type Position = 'center' | 'top' | 'bottom' | 'left' | 'right'
+  | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+export type Range = { start: number; end: number }
+export type Animation = 'pop' | 'fade-in' | 'slide-up' | 'slide-down' | 'slide-left'
+  | 'slide-right' | 'bounce' | 'typewriter' | 'none'
+export type TextSize = 'small' | 'default' | 'big'
+export type DenoiseMode = 'gentle' | 'strong' | 'voice'
+export type Effect = { id: Id } & (
+  | { type: 'slow'; factor: number }
+  | { type: 'zoom'; amount: number; position: Position }
+  | { type: 'vertical'; fit: 'blur' | Position }
+  | { type: 'text'; words: string; range?: Range; position: Position
+      animation: Animation; size: TextSize; color: string }
+  | { type: 'music'; mediaId: Id; volume: number }
+  | { type: 'mute' }
+  | { type: 'denoise'; mode: DenoiseMode }
+  | { type: 'fade-out'; length: number }
+  | { type: 'black-and-white' }
+  | { type: 'logo'; mediaId: Id; size: number; position: Position }
+  | { type: 'shake'; range: Range; strength: number }
+  | { type: 'vhs'; strength: number }
+  | { type: 'volume'; amount: number })
+export type EffectType = Effect['type']
+
+export const POSITIONS: readonly Position[] = ['center', 'top', 'bottom', 'left', 'right',
+  'top-left', 'top-right', 'bottom-left', 'bottom-right']
+export const ANIMATIONS: readonly Animation[] = ['pop', 'fade-in', 'slide-up', 'slide-down',
+  'slide-left', 'slide-right', 'bounce', 'typewriter', 'none']
+export const TEXT_SIZES: readonly TextSize[] = ['small', 'default', 'big']
+export const DENOISE_MODES: readonly DenoiseMode[] = ['gentle', 'strong', 'voice']
+export const MAX_PARTS = 100
+export const TOO_MANY_PARTS = `A clip can have at most ${MAX_PARTS} cuts.`
+/** In one list. The command line gives up at about 450 steps inside each other. */
+export const MAX_EFFECTS = 200
+export const TOO_MANY_EFFECTS = `A cut or a clip can have at most ${MAX_EFFECTS} effects.`
+/** Line breaks, control characters and broken letters: a script can't hold them. */
+export const UNWRITABLE = /[\p{Cc}\p{Cs}\u2028\u2029]/u
+
+/** A file that isn't a usable project. The message is for people. */
+export class ProjectError extends Error {
+  override name = 'ProjectError'
+}
+
+/** A change that breaks a limit. The message is short and for people. */
+export class EditError extends Error {
+  override name = 'EditError'
+}
+
+// New things
+
+export function newId(): Id {
+  return crypto.randomUUID()
+}
+
+export function newProject(name: string): Project {
+  const now = new Date().toISOString()
+  return {
+    format: 'clipscript-project', version: 1, id: newId(), name, createdAt: now,
+    updatedAt: now, media: [], clips: [newClip('Clip 1')],
+  }
+}
+
+export function newClip(name: string): Clip {
+  return { id: newId(), name, parts: [], finish: [] }
+}
+
+export function newPart(mediaId: Id, start: number, end: number): Part {
+  return {
+    id: newId(), mediaId, start: floorToMillisecond(start), end: floorToMillisecond(end),
+    effects: [],
+  }
+}
+
+export type EffectContext = {
+  /** The times of the place it goes to: a cut's own, or 0 to joinedLength for the finish. */
+  span: Range
+  /** The current moment. Text then lasts 2 s from here; without it, the whole time. */
+  at?: number
+  /** The file for music or a logo. */
+  mediaId?: Id
+}
+
+const TEXT_SECONDS = 2
+const SHAKE_SECONDS = 0.5
+
+export function newEffect(type: EffectType, context: EffectContext): Effect {
+  const { span, at } = context
+  const id = newId()
+  const lasting = (start: number, seconds: number): Range => {
+    const range = {
+      start: floorToMillisecond(start),
+      end: floorToMillisecond(Math.min(start + seconds, span.end)),
+    }
+    if (start < span.start || range.end <= range.start)
+      throw new EditError('Move to a moment inside the cut first.')
+    return range
+  }
+  const file = (missing: string): Id => {
+    if (!context.mediaId) throw new EditError(missing)
+    return context.mediaId
+  }
+  switch (type) {
+    case 'slow': return { id, type, factor: 0.5 }
+    case 'zoom': return { id, type, amount: 2, position: 'center' }
+    case 'vertical': return { id, type, fit: 'center' }
+    case 'text': return {
+      id, type, words: '', ...(at === undefined ? {} : { range: lasting(at, TEXT_SECONDS) }),
+      position: 'bottom', animation: 'pop', size: 'default', color: '#ffffff',
+    }
+    case 'music': return { id, type, mediaId: file('Choose a music file first.'), volume: 0.5 }
+    case 'mute': return { id, type }
+    case 'denoise': return { id, type, mode: 'gentle' }
+    case 'fade-out': {
+      const length = floorToMillisecond(span.end - span.start)
+      return { id, type, length: length > 0 ? Math.min(1, length) : 1 }
+    }
+    case 'black-and-white': return { id, type }
+    case 'logo': return {
+      id, type, mediaId: file('Choose a picture first.'), size: 0.15, position: 'top-right',
+    }
+    case 'shake': return {
+      id, type, range: lasting(at ?? span.start, SHAKE_SECONDS), strength: 0.03,
+    }
+    case 'vhs': return { id, type, strength: 0.5 }
+    case 'volume': return { id, type, amount: 2 }
+  }
+}
+
+// Limits. Each check gives a sentence for people, or null if all is well.
+
+/** Names under which an exported zip has its own files. */
+const OUR_FILES = ['project.json', 'read-me.md']
+
+/** File names that are the same on some computers: other case, or accents stored apart. */
+export function sameNameKey(name: string): string {
+  return name.normalize('NFC').toLowerCase().normalize('NFC')
+}
+
+/** Scripts find files by name in their own folder, and a zip holds them side by side. */
+export function mediaNameProblem(name: string): string | null {
+  if (!name.trim() || name === '.' || name === '..') return 'The file needs a name.'
+  if (/[/\\]/.test(name) || UNWRITABLE.test(name)) {
+    return 'The file name has a slash or a character that can\'t be used. '
+      + 'Rename the file, then add it again.'
+  }
+  if (OUR_FILES.includes(sameNameKey(name)))
+    return `A project already has its own ${name}. Rename the file, then add it again.`
+  return null
+}
+
+function least(value: unknown, low: number): boolean {
+  return value === undefined
+    || typeof value === 'number' && Number.isFinite(value) && value >= low
+}
+
+/** The same rules whether a file is added or read back, so that a saved project always opens. */
+export function mediaProblem(media: Media): string | null {
+  const wrong = (what: string) => `The ${what} of ${media.name} is not valid.`
+  const name = mediaNameProblem(media.name)
+  if (name) return name
+  if (media.size === undefined || !least(media.size, 0)) return wrong('size')
+  if (media.lastModified === undefined || !least(media.lastModified, -Infinity))
+    return wrong('date')
+  if (!least(media.duration, 0)) return wrong('length')
+  if (!least(media.width, 1)) return wrong('width')
+  if (!least(media.height, 1)) return wrong('height')
+  const fps: unknown = media.fps
+  if (fps !== undefined && !(Array.isArray(fps) && fps.length === 2
+    && fps.every((n) => Number.isSafeInteger(n) && n > 0))) return wrong('frame rate')
+  if (!['undefined', 'boolean'].includes(typeof media.hasAudio)) return wrong('sound')
+  return null
+}
+
+export function partProblem(part: Part, media: readonly Media[]): string | null {
+  const recording = media.find((one) => one.id === part.mediaId)
+  if (recording?.kind !== 'recording') return 'The recording is missing.'
+  const [start, end] = [part.start, part.end].map(floorToMillisecond) as [number, number]
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'That is not a time.'
+  if (start < 0) return 'The start must be 00:00 or later.'
+  if (end <= start) return 'The end must be after the start.'
+  if (recording.duration !== undefined && end > recording.duration + 1e-6)
+    return `The recording is only ${formatTime(recording.duration)} long.`
+  if (recording.fps && frameTime(firstFrameFrom(start, recording.fps), recording.fps) >= end - 1e-6)
+    return 'The cut is too short: it needs at least one frame.'
+  return null
+}
+
+function between(value: number, low: number, high: number, what: string): string | null {
+  return value >= low && value <= high ? null : `${what} goes from ${low} to ${high}.`
+}
+
+function rangeProblem(range: Range, span: Range | null): string | null {
+  const [start, end] = [range.start, range.end].map(floorToMillisecond) as [number, number]
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'That is not a time.'
+  if (end <= start) return 'The end must be after the start.'
+  if (!span) return start < 0 ? 'The start must be 00:00 or later.' : null
+  return start < floorToMillisecond(span.start) || end > floorToMillisecond(span.end)
+    ? `The time must be inside ${formatTime(span.start)} to ${formatTime(span.end)}.` : null
+}
+
+/**
+ * Checks one effect. `span` holds the times it may use and `length` how long the video is at
+ * this step, as watched. Both are null in the finish of a clip that has no cuts yet.
+ */
+export function effectProblem(effect: Effect, media: readonly Media[], span: Range | null,
+  length: number | null): string | null {
+  switch (effect.type) {
+    case 'slow': return between(effect.factor, 0.1, 0.99, 'Slow motion')
+    case 'zoom': return between(effect.amount, 1, 10, 'Zoom')
+    case 'text':
+      if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(effect.color))
+        return 'The color must be a code such as #ffd400.'
+      return effect.range ? rangeProblem(effect.range, span) : null
+    case 'music': {
+      const file = media.find((one) => one.id === effect.mediaId)
+      if (!file || file.kind === 'image') return 'The music file is missing.'
+      if (file.hasAudio === false) return `There is no sound in ${file.name}.`
+      return between(effect.volume, 0, 1, 'The volume of music')
+    }
+    case 'fade-out': {
+      const fade = floorToMillisecond(effect.length)
+      if (!(fade > 0)) return 'The fade must be longer than 0 s.'
+      if (length !== null && fade > floorToMillisecond(length))
+        return `The fade can be at most ${floorToMillisecond(length)} s here.`
+      return Number.isFinite(fade) ? null : 'The fade is too long.'
+    }
+    case 'logo':
+      if (media.find((one) => one.id === effect.mediaId)?.kind !== 'image')
+        return 'The picture is missing.'
+      return between(effect.size, 0.01, 1, 'The size of a logo')
+    case 'shake':
+      return rangeProblem(effect.range, span) ?? between(effect.strength, 0.005, 0.1, 'Shake')
+    case 'vhs': return between(effect.strength, 0, 1, 'VHS')
+    case 'volume': return between(effect.amount, 0, 10, 'Volume')
+    default: return null
+  }
+}
+
+/** The times the finish of a clip may use, or null while it has no cuts. */
+export function finishSpan(clip: Clip): Range | null {
+  return clip.parts.length ? { start: 0, end: joinedLengthOf(clip) } : null
+}
+
+// Reading. Everything is copied field by field, so nothing unexpected gets through.
+
+type Fields = Record<string, unknown>
+
+class Reader {
+  readonly where: string
+  constructor(where: string) { this.where = where }
+
+  fail(problem: string): never {
+    const text = this.where ? problem[0]!.toLowerCase() + problem.slice(1) : problem
+    throw new ProjectError(`This project is damaged: ${this.where && `${this.where}: `}${text}`)
+  }
+
+  fields(value: unknown): Fields {
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
+      this.fail('Some information is missing.')
+    return value as Fields
+  }
+
+  list(value: unknown, name: string): unknown[] {
+    return Array.isArray(value) ? value : this.fail(`The ${name} are missing.`)
+  }
+
+  text(from: Fields, name: string): string {
+    const value = from[name]
+    return typeof value === 'string' ? value : this.fail(`The ${name} is missing.`)
+  }
+
+  id(from: Fields, name = 'id'): Id {
+    const value = this.text(from, name)
+    return /^[\w-]{1,64}$/.test(value) ? value : this.fail(`The ${name} is not valid.`)
+  }
+
+  date(from: Fields, name: string): string {
+    const value = this.text(from, name)
+    return Number.isNaN(Date.parse(value)) ? this.fail(`The ${name} is not a date.`) : value
+  }
+
+  number(from: Fields, name: string): number {
+    const value = from[name]
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value : this.fail(`The ${name} is not a valid number.`)
+  }
+
+  choice<T extends string>(from: Fields, name: string, choices: readonly T[]): T {
+    const value = from[name] as T
+    return choices.includes(value) ? value : this.fail(`The ${name} is unknown.`)
+  }
+
+  range(value: unknown): Range {
+    const from = this.fields(value)
+    return { start: this.number(from, 'start'), end: this.number(from, 'end') }
+  }
+}
+
+function readMedia(value: unknown, read: Reader): Media {
+  const from = read.fields(value)
+  const media: Media = {
+    id: read.id(from), kind: read.choice(from, 'kind', ['recording', 'music', 'image']),
+    name: read.text(from, 'name'), size: read.number(from, 'size'),
+    lastModified: read.number(from, 'lastModified'),
+  }
+  if (from.duration !== undefined) media.duration = read.number(from, 'duration')
+  if (from.width !== undefined) media.width = read.number(from, 'width')
+  if (from.height !== undefined) media.height = read.number(from, 'height')
+  if (from.fps !== undefined) media.fps = [...read.list(from.fps, 'fps')] as [number, number]
+  if (from.hasAudio !== undefined) media.hasAudio = from.hasAudio as boolean
+  const problem = mediaProblem(media)
+  if (problem) read.fail(problem)
+  return media
+}
+
+function readEffect(value: unknown, read: Reader): Effect {
+  const from = read.fields(value)
+  const id = read.id(from)
+  const type = from.type as EffectType
+  switch (type) {
+    case 'slow': return { id, type, factor: read.number(from, 'factor') }
+    case 'zoom': return {
+      id, type, amount: read.number(from, 'amount'),
+      position: read.choice(from, 'position', POSITIONS),
+    }
+    case 'vertical': return { id, type, fit: read.choice(from, 'fit', ['blur', ...POSITIONS]) }
+    case 'text': return {
+      id, type, words: read.text(from, 'words'),
+      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+      position: read.choice(from, 'position', POSITIONS),
+      animation: read.choice(from, 'animation', ANIMATIONS),
+      size: read.choice(from, 'size', TEXT_SIZES), color: read.text(from, 'color'),
+    }
+    case 'music': return {
+      id, type, mediaId: read.id(from, 'mediaId'), volume: read.number(from, 'volume'),
+    }
+    case 'mute': return { id, type }
+    case 'denoise': return { id, type, mode: read.choice(from, 'mode', DENOISE_MODES) }
+    case 'fade-out': return { id, type, length: read.number(from, 'length') }
+    case 'black-and-white': return { id, type }
+    case 'logo': return {
+      id, type, mediaId: read.id(from, 'mediaId'), size: read.number(from, 'size'),
+      position: read.choice(from, 'position', POSITIONS),
+    }
+    case 'shake': return {
+      id, type, range: read.range(from.range), strength: read.number(from, 'strength'),
+    }
+    case 'vhs': return { id, type, strength: read.number(from, 'strength') }
+    case 'volume': return { id, type, amount: read.number(from, 'amount') }
+    default: return read.fail('The effect is unknown.')
+  }
+}
+
+function readEffects(value: unknown, where: string): Effect[] {
+  const read = new Reader(where)
+  const list = read.list(value, 'effects')
+  if (list.length > MAX_EFFECTS) read.fail(TOO_MANY_EFFECTS)
+  return list.map((one, i) => readEffect(one, new Reader(`${where}, effect ${i + 1}`)))
+}
+
+function checkEffects(effects: Effect[], media: Media[], span: Range | null, length: number,
+  where: string) {
+  const lengths = span && lengthsThrough(length, effects)
+  effects.forEach((effect, i) => {
+    const problem = effectProblem(effect, media, span, lengths && lengths[i]!)
+    if (problem) new Reader(`${where}, effect ${i + 1}`).fail(problem)
+  })
+}
+
+function readClip(value: unknown, media: Media[], where: string): Clip {
+  const read = new Reader(where)
+  const from = read.fields(value)
+  const cuts = read.list(from.parts, 'cuts')
+  if (cuts.length > MAX_PARTS) read.fail(TOO_MANY_PARTS)
+  const parts = cuts.map((one, i): Part => {
+    const here = `${where}, cut ${i + 1}`
+    const inside = new Reader(here)
+    const fields = inside.fields(one)
+    const part = {
+      id: inside.id(fields), mediaId: inside.id(fields, 'mediaId'),
+      start: inside.number(fields, 'start'), end: inside.number(fields, 'end'),
+      effects: readEffects(fields.effects, here),
+    }
+    const problem = partProblem(part, media)
+    if (problem) inside.fail(problem)
+    checkEffects(part.effects, media, part, cutLength(part), here)
+    return part
+  })
+  const finish = `${where}, finish`
+  const clip = {
+    id: read.id(from), name: read.text(from, 'name'), parts,
+    finish: readEffects(from.finish, finish),
+  }
+  checkEffects(clip.finish, media, finishSpan(clip), joinedLengthOf(clip), finish)
+  return clip
+}
+
+/** A checked copy of a project from storage or a file. Throws ProjectError. */
+export function parseProject(value: unknown): Project {
+  const from = (typeof value === 'object' && value !== null ? value : {}) as Fields
+  if (from.format !== 'clipscript-project')
+    throw new ProjectError('This is not a Clipscript Studio project.')
+  if (typeof from.version === 'number' && from.version > 1)
+    throw new ProjectError('This project was made by a newer version of Clipscript Studio. '
+      + 'Reload the page to get the latest version, then try again.')
+  const read = new Reader('')
+  if (from.version !== 1) read.fail('The version is not valid.')
+  const media = read.list(from.media, 'files')
+    .map((one, i) => readMedia(one, new Reader(`file ${i + 1}`)))
+  const clips = read.list(from.clips, 'clips')
+    .map((one, i) => readClip(one, media, `clip ${i + 1}`))
+  const project: Project = {
+    format: 'clipscript-project', version: 1, id: read.id(from), name: read.text(from, 'name'),
+    createdAt: read.date(from, 'createdAt'), updatedAt: read.date(from, 'updatedAt'), media,
+    // There is always something to edit.
+    clips: clips.length ? clips : [newClip('Clip 1')],
+  }
+  if (new Set(media.map((one) => sameNameKey(one.name))).size < media.length)
+    read.fail('Two files have the same name.')
+  const ids = allIds(project)
+  if (new Set(ids).size < ids.length) read.fail('Two things have the same id.')
+  return project
+}
+
+function allIds(project: Project): Id[] {
+  return [...project.media.map((one) => one.id), ...project.clips.flatMap((clip) => [
+    clip.id, ...clip.finish.map((one) => one.id),
+    ...clip.parts.flatMap((part) => [part.id, ...part.effects.map((one) => one.id)])])]
+}
