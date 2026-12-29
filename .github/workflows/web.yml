@@ -1,0 +1,85 @@
+# Tests Clipscript Studio, and puts it on GitHub Pages when main changes.
+name: Studio
+on:
+  push:
+    paths:
+      - web/**
+      - advanced/**
+      - pipeline/**
+      - extensions/**
+      - assets/**
+      - run-python.sh
+      - check.sh
+      - make-video.sh
+      - steps.sh
+      - requirements.txt
+      - .github/workflows/web.yml
+  pull_request:
+    paths:
+      - web/**
+      - advanced/**
+      - pipeline/**
+      - extensions/**
+      - assets/**
+      - run-python.sh
+      - check.sh
+      - make-video.sh
+      - steps.sh
+      - requirements.txt
+      - .github/workflows/web.yml
+
+permissions:
+  contents: read
+
+# A newer push stops the run before it, so an older page can't be put over a newer one.
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          ffmpeg -version | head -1
+          google-chrome --version
+      - run: npm ci
+      - run: npm run check
+      # Builds the page again and tests that build, so what is uploaded is what was tested.
+      - run: npm run test:browser
+      - name: Keep the tested page
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
