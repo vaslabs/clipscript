@@ -26,7 +26,7 @@ export async function tool(name: string, args: string[], cwd = ROOT, input = '')
     const { stdout } = await running
     return { ok: true, output: stdout }
   } catch (error) {
-    return { ok: false, output: String((error as { stderr?: string }).stderr || error) }
+    return { ok: false, output: String((error as { stderr?: string }).stderr || JSON.stringify(error) + error) }
   }
 }
 

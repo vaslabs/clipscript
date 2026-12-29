@@ -1,7 +1,8 @@
 import {
-  type Clip, type Effect, type Id, type Media, type Project, type Range, UNWRITABLE,
+  type Clip, type Effect, type Id, type Media, type Part, type Project, type Range, UNWRITABLE,
 } from '../model/project.ts'
 import { floorToMillisecond, formatTime, tidyNumber } from '../model/time.ts'
+import { captionFits, shownWords } from '../render/caption.ts'
 import { missingCharacter } from './characters.ts'
 
 /** Why a clip can't become a script. The message is for people. */
@@ -32,13 +33,25 @@ function fileName(media: readonly Media[], id: Id): string {
   return quoted(file.name)
 }
 
-/** The words as they will be shown, or an empty text if there are none. */
-export function shownWords(words: string): string {
-  return words.replace(LINE_BREAKS, ' ').replace(/\s+/g, ' ').trim()
+export { shownWords }
+
+/** The picture's size, or null if it isn't known yet. */
+type Frame = { width: number; height: number } | null
+
+function frameAfter(frame: Frame, effects: readonly Effect[]): Frame {
+  return effects.some((one) => one.type === 'vertical') ? { width: 1080, height: 1920 } : frame
+}
+
+/** Throws for a caption that the command line would refuse. */
+function checkCaption(effect: Extract<Effect, { type: 'text' }>, frame: Frame): void {
+  const missing = missingCharacter(shownWords(effect.words))
+  if (missing) throw new ScriptProblem(`the caption font has no character ${missing}`)
+  if (frame && !captionFits(effect, frame.width, frame.height))
+    throw new ScriptProblem('the caption is too long to fit in the frame')
 }
 
 /** One step, or null if it does nothing yet. Options with their usual value are left out. */
-function step(effect: Effect, media: readonly Media[]): string | null {
+function step(effect: Effect, media: readonly Media[], frame: Frame): string | null {
   const write = (...words: (string | false | undefined)[]) =>
     `(${[effect.type, ...words].filter(Boolean).join(' ')})`
   switch (effect.type) {
@@ -49,8 +62,7 @@ function step(effect: Effect, media: readonly Media[]): string | null {
     case 'text': {
       const words = shownWords(effect.words)
       if (!words) return null
-      const missing = missingCharacter(words)
-      if (missing) throw new ScriptProblem(`the caption font has no character ${missing}`)
+      checkCaption(effect, frame)
       const color = effect.color.toLowerCase()
       return write(quoted(words), effect.range && range(effect.range),
         effect.position !== 'bottom' && `:${effect.position}`,
@@ -78,8 +90,9 @@ function thread(first: string, next: readonly string[], indent: string): string 
   return `(-> ${[first, ...next].join(`\n${indent}    `)})`
 }
 
-function steps(effects: readonly Effect[], media: readonly Media[]): string[] {
-  return effects.map((effect) => step(effect, media)).filter((one) => one !== null)
+function steps(effects: readonly Effect[], media: readonly Media[], frame: Frame): string[] {
+  return effects.map((effect, i) => step(effect, media, frameAfter(frame, effects.slice(0, i))))
+    .filter((one) => one !== null)
 }
 
 /**
@@ -93,10 +106,9 @@ function evaluations(code: string): number {
 
 /**
  * The script the command line makes this clip from. Throws ScriptProblem, with the reason, if
- * the clip has no cuts, too many effects, or a character the caption font lacks.
- *
- * One mistake is not found here yet: a caption too long to fit in the frame, which needs
- * its layout. The command line refuses that one.
+ * the clip has no cuts, too many effects, or a caption that is too long for the frame or has a
+ * character that its font lacks. Lengths are estimated a little too large, so a caption that
+ * would only just fit, in the smallest letters, is refused as well.
  */
 export function generateScript(project: Project, clipId: Id): string {
   const clip = project.clips.find((one) => one.id === clipId)
@@ -115,12 +127,18 @@ export function generateScript(project: Project, clipId: Id): string {
 }
 
 function video(clip: Clip, media: readonly Media[], recordings: readonly Id[]): string {
-  const finish = steps(clip.finish, media)
+  const frameOf = (part: Part): Frame => {
+    const { width, height } = media.find((one) => one.id === part.mediaId)!
+    return width && height ? { width, height } : null
+  }
+  // The first cut sets the size.
+  const first = clip.parts[0]!
+  const finish = steps(clip.finish, media, frameAfter(frameOf(first), first.effects))
   // Always joined, so that times in the finish count from 00:00.
   const indent = finish.length ? '      ' : '  '
   const parts = clip.parts.map((part) => indent + thread(
     `rec-${recordings.indexOf(part.mediaId) + 1}`,
-    [`(cut ${range(part)})`, ...steps(part.effects, media)], indent))
+    [`(cut ${range(part)})`, ...steps(part.effects, media, frameOf(part))], indent))
   const joined = `(join\n${parts.join('\n')})`
   return finish.length ? thread(joined, finish, '') : joined
 }

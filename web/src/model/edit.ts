@@ -7,7 +7,8 @@
  * drag, so that moving back brings the old times back too.
  */
 import {
-  type Clip, EditError, type Effect, effectProblem, type EffectType, finishSpan, type Id,
+  type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
+  finishSpan, type Id,
   MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId, type Part, partProblem, type Project,
   type Range, sameNameKey, TOO_MANY_EFFECTS, TOO_MANY_PARTS,
 } from './project.ts'
@@ -214,6 +215,13 @@ function effectsAt(project: Project, place: Place) {
     put: (effects: Effect[]) =>
       withClip(project, { ...clip, parts: replaced(clip.parts, { ...part, effects }) }),
   }
+}
+
+/** What `newEffect` needs to know about a place. `at` is the current moment on its clock. */
+export function effectContext(project: Project, place: Place,
+  more: { at?: number; mediaId?: Id } = {}): EffectContext {
+  const { span, effects } = effectsAt(project, place)
+  return { span: span ?? { start: 0, end: 0 }, effects, ...more }
 }
 
 function tidyEffect(effect: Effect): Effect {

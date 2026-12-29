@@ -61,6 +61,13 @@ export function tidyNumber(value: number): number {
   return Number(value.toFixed(6))
 }
 
+/** Rounds to a whole number as Python does: halves go to the even one. */
+export function roundEven(value: number): number {
+  const below = Math.floor(value)
+  if (value - below !== 0.5) return Math.round(value)
+  return below % 2 === 0 ? below : below + 1
+}
+
 /** How long the video is before each effect, and after the last. Only slow motion changes it. */
 export function lengthsThrough(length: number, effects: readonly Effect[]): number[] {
   const lengths = [length]

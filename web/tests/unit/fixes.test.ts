@@ -1,0 +1,120 @@
+/** One test for each mistake found in review. */
+import { describe, expect, test } from 'vitest'
+import {
+  addEffect, addMedia, addPart, changeEffect, EditError, renameClip, renameProject, retimePart,
+  updateMedia,
+} from '../../src/model/edit.ts'
+import {
+  type Clip, type Effect, MAX_EFFECTS, type Media, newPart, parseProject, ProjectError,
+} from '../../src/model/project.ts'
+import { clipLength, joinedLength, tidyNumber } from '../../src/model/time.ts'
+import { goal, match, part, projectWith, text, track } from './samples.ts'
+
+const mutes = (count: number): Effect[] =>
+  Array.from({ length: count }, (_, i) => ({ id: `e${i}`, type: 'mute' }))
+const one = (clip: Partial<Clip>, media?: Media[]) =>
+  projectWith([{ id: 'c', name: 'C', parts: [], finish: [], ...clip }], media)
+
+const slowed = (id: string, ...factors: number[]) => part(id, 1, 1.1,
+  factors.map((factor, i): Effect => ({ id: `${id}s${i}`, type: 'slow', factor })))
+
+describe('lengths are rounded as Python does', () => {
+  test('after every slow and for every cut, then added up', () => {
+    const three = one({ parts: ['x', 'y', 'z'].map((id) => slowed(id, 0.3)) })
+    expect(joinedLength(three, 'c')).toBe(0.999999)
+    // round(round(0.1 / 0.7, 6) / 0.3, 6)
+    expect(clipLength(one({ parts: [slowed('a', 0.7, 0.3)] }), 'c')).toBe(0.476190)
+  })
+  test('halves go to the even digit', () => {
+    expect([0.0078125, 0.0234375, 2.5, 1.0000004].map(tidyNumber))
+      .toEqual([0.007812, 0.023438, 2.5, 1])
+  })
+  test('so a fade never gets longer than the clip', () => {
+    let project = one({ parts: ['x', 'y', 'z'].map((id) => slowed(id, 0.3)) })
+    expect(() => addEffect(project, { clipId: 'c' }, { id: 'f', type: 'fade-out', length: 1 }))
+      .toThrow('0.999')
+    project = addEffect(project, { clipId: 'c' }, { id: 'f', type: 'fade-out', length: 0.999 })
+    expect(parseProject(project)).toEqual(project)
+  })
+})
+
+describe('media facts', () => {
+  test.each<[string, object]>([
+    ['duration', { duration: Infinity }], ['duration', { duration: Number.NaN }],
+    ['duration', { duration: -1 }], ['size', { size: -1 }], ['size', { size: Number.NaN }],
+    ['width', { width: 0 }], ['height', { height: Number.NaN }], ['fps', { fps: [60, 0] }],
+    ['fps', { fps: [29.97, 1] }], ['date', { lastModified: Number.NaN }],
+  ])('a bad %s is refused, so a project can always be opened again: %j', (_, facts) => {
+    expect(() => addMedia(goal(), { ...track, id: 'n', name: 'n.wav', ...facts })).toThrow(EditError)
+    expect(() => updateMedia(goal(), 'match', facts)).toThrow(EditError)
+    const project = goal()
+    Object.assign(project.media[2]!, facts)
+    expect(() => parseProject(project)).toThrow(ProjectError)
+  })
+  test('names with characters that a script would change are refused', () => {
+    for (const odd of ['\u0085', '\u009f', '\u2028', '\u2029', '\ud800', '\t'])
+      expect(() => addMedia(goal(), { ...track, id: 'n', name: `a${odd}b.wav` })).toThrow(EditError)
+    expect(addMedia(goal(), { ...track, id: 'n', name: '🎵.wav' }).media).toHaveLength(4)
+  })
+})
+
+describe('a cut needs a frame', () => {
+  const short = one({}, [{ ...match, duration: 12 }])
+  test('that starts inside it', () => {
+    expect(() => addPart(short, 'c', newPart('match', 11.984, 12))).toThrow('at least one frame')
+    expect(() => addPart(short, 'c', newPart('match', 1.001, 1.01))).toThrow('at least one frame')
+    expect(addPart(short, 'c', newPart('match', 11.983, 12)).clips[0]!.parts).toHaveLength(1)
+    expect(addPart(short, 'c', newPart('match', 1 / 60, 2 / 60)).clips[0]!.parts).toHaveLength(1)
+  })
+  test('unless the frame rate is not known yet', () => {
+    const { fps: _, ...unknown } = match
+    expect(addPart(one({}, [unknown]), 'c', newPart('match', 1.001, 1.01)).clips[0]!.parts)
+      .toHaveLength(1)
+  })
+})
+
+describe('a recording that turns out a little shorter', () => {
+  const cut = one({ parts: [part('p', 5, 10, [text('t', 'Hi', { range: { start: 9, end: 10 } })])],
+    finish: [{ id: 'f', type: 'fade-out', length: 5 }] })
+  test('shortens the cut and what is in it', () => {
+    const project = updateMedia(cut, 'match', { duration: 9.98 })
+    expect(project.clips[0]!.parts[0]).toMatchObject({ end: 9.98, effects: [{ range: { end: 9.98 } }] })
+    expect(project.clips[0]!.finish[0]).toMatchObject({ length: 4.98 })
+    expect(parseProject(project)).toEqual(project)
+  })
+  test('but not by much', () => {
+    expect(() => updateMedia(cut, 'match', { duration: 9.9 })).toThrow(EditError)
+  })
+})
+
+describe('at most 200 effects in one list', () => {
+  test('when editing', () => {
+    const full = one({ parts: [part('p', 1, 2, mutes(MAX_EFFECTS))] })
+    expect(MAX_EFFECTS).toBe(200)
+    expect(parseProject(full)).toEqual(full)
+    expect(() => addEffect(full, { clipId: 'c', partId: 'p' }, { id: 'x', type: 'mute' }))
+      .toThrow('at most 200 effects')
+  })
+  test('when opening, without freezing', () => {
+    const started = performance.now()
+    for (const effects of [201, 150_000]) {
+      expect(() => parseProject(one({ finish: mutes(effects) }))).toThrow('at most 200 effects')
+      expect(() => parseProject(one({ parts: [part('p', 1, 2, mutes(effects))] })))
+        .toThrow('at most 200 effects')
+    }
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+})
+
+test('a change to the same value is no change, so undo has no empty step', () => {
+  const project = goal()
+  const finish = { clipId: 'goal' }
+  expect(changeEffect(project, finish, 'f1', { length: 1 })).toBe(project)
+  expect(changeEffect(project, finish, 'f1', { length: 1.0004 })).toBe(project)
+  expect(changeEffect(project, { clipId: 'goal', partId: 'p1' }, 't1',
+    { words: 'Skill issue', range: { end: 1874.5, start: 1873 } })).toBe(project)
+  expect(renameClip(project, 'goal', ' Goal ')).toBe(project)
+  expect(renameProject(project, 'Sunday match')).toBe(project)
+  expect(retimePart(project, 'goal', 'p1', { start: 1869 })).toBe(project)
+  expect(updateMedia(project, 'match', { duration: 2796, fps: [60, 1] })).toBe(project)
+})

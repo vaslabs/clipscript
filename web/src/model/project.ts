@@ -1,6 +1,6 @@
 import {
   cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
-  lengthsThrough,
+  lengthAfter, lengthsThrough,
 } from './time.ts'
 
 export type Id = string
@@ -27,6 +27,8 @@ export type Media = {
   height?: number
   fps?: [number, number]
   hasAudio?: boolean
+  /** How many ticks a second the file counts its picture's times in. Slow motion depends on it. */
+  timescale?: number
 }
 export type MediaKind = 'recording' | 'music' | 'image'
 export type Clip = { id: Id; name: string; parts: Part[]; finish: Effect[] }
@@ -111,8 +113,11 @@ export type EffectContext = {
   at?: number
   /** The file for music or a logo. */
   mediaId?: Id
+  /** The effects already there: slow motion makes text cover less of the recording. */
+  effects?: readonly Effect[]
 }
 
+/** As watched. */
 const TEXT_SECONDS = 2
 const SHAKE_SECONDS = 0.5
 
@@ -132,12 +137,14 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
     if (!context.mediaId) throw new EditError(missing)
     return context.mediaId
   }
+  const slowdown = lengthAfter(1, context.effects ?? [])
   switch (type) {
     case 'slow': return { id, type, factor: 0.5 }
     case 'zoom': return { id, type, amount: 2, position: 'center' }
     case 'vertical': return { id, type, fit: 'center' }
     case 'text': return {
-      id, type, words: '', ...(at === undefined ? {} : { range: lasting(at, TEXT_SECONDS) }),
+      id, type, words: '',
+      ...(at === undefined ? {} : { range: lasting(at, TEXT_SECONDS / slowdown) }),
       position: 'bottom', animation: 'pop', size: 'default', color: '#ffffff',
     }
     case 'music': return { id, type, mediaId: file('Choose a music file first.'), volume: 0.5 }
@@ -341,6 +348,10 @@ function readMedia(value: unknown, read: Reader): Media {
   if (from.height !== undefined) media.height = read.number(from, 'height')
   if (from.fps !== undefined) media.fps = [...read.list(from.fps, 'fps')] as [number, number]
   if (from.hasAudio !== undefined) media.hasAudio = from.hasAudio as boolean
+  // Not worth refusing a project for: without it, a slowed frame may be one off.
+  const timescale = from.timescale
+  if (Number.isInteger(timescale) && Number(timescale) >= 1 && Number(timescale) <= 1e9)
+    media.timescale = Number(timescale)
   const problem = mediaProblem(media)
   if (problem) read.fail(problem)
   return media

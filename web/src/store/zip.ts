@@ -116,6 +116,7 @@ export async function exportZip(project: Project,
     options.signal?.throwIfAborted()
     await writeZip(writer, own, inside,
       (done) => options.onProgress?.(total ? done / total : 1), options.signal)
+    options.signal?.throwIfAborted()
     await writer.close()
     return { ...(memory && { blob: memory.blob() }), skipped, missing }
   } catch (error) {
@@ -221,6 +222,7 @@ async function writeZip(writer: WritableStreamDefaultWriter<Uint8Array>,
     for (const chunk of chunks) await writer.write(chunk)
   }
   for (const [name, text] of own) {
+    signal?.throwIfAborted()
     const entry = fromUnix(new ZipDeflate(name))
     zip.add(entry)
     entry.push(new TextEncoder().encode(text), true)
@@ -228,6 +230,7 @@ async function writeZip(writer: WritableStreamDefaultWriter<Uint8Array>,
   }
   let done = 0
   for (const [name, file] of files) {
+    signal?.throwIfAborted()
     // Video, music and pictures are compressed already.
     const entry = fromUnix(new ZipPassThrough(name))
     zip.add(entry)
@@ -275,9 +278,11 @@ export type ImportResult = {
  * Reads a zip from `exportZip`. It may come from anyone, so nothing it says is believed. Stored
  * files stay slices of the zip, so a recording inside takes no memory. Throws ZipError or
  * ProjectError, both with a message for people. A media file that can't be read doesn't stop
- * the rest: it is `missing`, with a reason.
+ * the rest: it is `missing`, with a reason. `limits.unpacked` is how many bytes compressed media
+ * may take together.
  */
-export async function importZip(zip: Blob): Promise<ImportResult> {
+export async function importZip(zip: Blob, limits = { unpacked: MAX_IN_MEMORY },
+): Promise<ImportResult> {
   const entries = await readEntries(zip)
   const json = entries.get('project.json')
   if (!json) throw new ZipError('There is no project.json in this zip, so it is not a project.')
@@ -295,7 +300,7 @@ export async function importZip(zip: Blob): Promise<ImportResult> {
   const files = new Map<Id, File>()
   const all: Media[] = []
   const missing: ImportResult['missing'] = []
-  let room = MAX_IN_MEMORY
+  let room = limits.unpacked
   for (const media of project.media) {
     const entry = entries.get(sameNameKey(media.name))
     try {

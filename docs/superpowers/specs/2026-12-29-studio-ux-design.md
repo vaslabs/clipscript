@@ -100,7 +100,7 @@ Panels scroll inside themselves; the page never scrolls vertically. Opening an e
 
 At 1280 px the overview shows about 2.4 s per pixel: good for "about two thirds in", useless for a cut. So there are four levels, from coarse to exact:
 
-1. **Overview:** the whole recording, always visible, with cuts marked and a box around the part shown below. Click or drag to move.
+1. **Overview:** the whole recording, always visible, with cuts marked and a box around the part shown below. Click or drag to move. Cuts are blue; the selected one is taller, not white, because white means the playhead.
 2. **Close-up:** 30 s by default. `−` and `+`, or Ctrl+wheel, choose 5 s, 10 s, 30 s, 1, 5 or 15 min, keeping the playhead in place. At 30 s, a pixel is about 1.5 frames of 60 fps video. The wheel alone scrolls.
 3. **Keys and buttons:** `J` `L` 5 s, `Shift+←` `Shift+→` 1 s, `←` `→` one frame.
 4. **Typing a time** in the box under the picture. This pauses and centres the close-up.
@@ -109,7 +109,9 @@ Details:
 
 - While playing, the close-up turns the page when the playhead reaches its edge. It doesn't scroll continuously.
 - Cuts may overlap in the recording, as a replay does. They stack in up to three rows.
-- Drag the ends of the selected cut to trim it. One drag is one undo step.
+- Drag the ends of the selected cut to trim it. One drag is one undo step. The end moves by as much as the pointer moves, so a click alone changes nothing. Afterwards the message line says "Cut 3 now ends at 04:13.3. Undo".
+- Blocks are drawn at their true width, at least 3 px. Under 40 px the selected cut has no handles, because they would cover it.
+- Choosing a cut shows all of it: if either end is outside the close-up, use the shortest length that fits it with room around it.
 - While dragging, seek only to the newest position and drop the older ones.
 
 ## 7. Two clocks
@@ -121,7 +123,7 @@ Details:
 | Used for | cuts, and text inside a cut | the whole clip, and text on it |
 
 - Both are always under the picture. The one belonging to the current view is the box you can type in; the other is shown beside it.
-- Outside every cut, the finished clock says "not in a cut".
+- The finished clock is labelled "In the clip", because "Finished clip" reads like the clip's length. Outside every cut it says "not in a cut".
 - If a moment is in several cuts, the selected cut counts; otherwise the first in playing order.
 - `P` keeps the moment: 31:13 in cut 2 becomes 00:07.9 in the preview, and back.
 - A slowed cut says "2 s of recording, plays for 4 s".
@@ -182,7 +184,7 @@ Names in *italics* are entries in the mockup's menu.
 
 | State | What the person sees |
 |---|---|
-| *First visit* | One button, a place to drop files, the privacy line. Earlier projects are listed below once there are any. |
+| *First visit* | *Open a recording*, *Import a project zip* as a link, a place to drop files, the privacy line. Earlier projects are listed below once there are any. |
 | *Opening* | File name, progress, Cancel. Shown only after 300 ms, so quick files don't flash. |
 | *Permission needed* | "Allow match.mkv again". One button, and "Your 2 cuts are safe." |
 | *Recording missing* | What it was called, its size and length; *Find the recording* or *Export zip*. |
@@ -235,6 +237,7 @@ Rules the plan leaves open:
 - Arrow keys belong to a focused slider, menu or choice group. Otherwise they step frames or choose cuts.
 - `↓` past the last cut selects *Whole clip*.
 - Choosing a cut moves the playhead to its start.
+- If a cut in the list has the focus, choosing another moves the focus with it, so `Delete` and `Alt+↑` act on the cut with the ring around it.
 - `I` and `O` in the clip preview add nothing and offer to switch to the recording.
 - `Ctrl+S` opens the export dialog with *Export zip* focused, so Enter finishes.
 - `Escape` closes a dialog or menu, leaves a field, or cancels a cut in progress.
@@ -297,6 +300,8 @@ Sentence case. Say what happened, then what to do. No exclamation marks and no c
 | No cuts | No cuts yet. Find a moment, then: I where it starts, O where it ends. Each cut lands here. They play from top to bottom. |
 | Cut in progress | Cut starts at 31:12.000. Go to where it ends and press O. |
 | Cut added / removed | Cut 2 added, 2 s. Undo / Cut 2 removed. Undo |
+| Cut trimmed with a key | Cut 3 now ends here: 6.5 s became 7 min 55 s. Undo |
+| Playhead before the start | Cut starts at 20:00.000. You are before it. Go past it, or press I to move the start here. |
 | `O` without `I` | Press I where the cut starts, then O where it ends. |
 | `O` before `I` | The end has to come after the start. Nothing was added. |
 | `I` or `O` in the preview | Switch to the recording to mark cuts. |

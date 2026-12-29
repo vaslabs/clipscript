@@ -170,25 +170,27 @@ describe('export', () => {
   })
   test('can be cancelled, even while waiting for the disk', async () => {
     let stopped = false
-    const endless = (stuckAfter: number) => ({
+    /** At most 200 pieces, 1 ms apart; it can also stop answering. */
+    const slowFile = (stuckAfter: number) => ({
       size: 5e6, stream: () => {
         let reads = 0
         return new ReadableStream({
           async pull(controller) {
             if (++reads > stuckAfter) await new Promise(() => {})
             await new Promise((done) => { setTimeout(done, 1) })
-            controller.enqueue(new Uint8Array(1000))
+            if (reads > 200) controller.close()
+            else controller.enqueue(new Uint8Array(1000))
           },
           cancel() { stopped = true },
         })
       },
     }) as Blob
-    for (const stuckAfter of [3, 1e9]) {
+    for (const stuckAfter of [3, 1000]) {
       stopped = false
       const { seen, writable } = target()
       const cancel = new AbortController()
       setTimeout(() => cancel.abort(), 20)
-      await expect(exportZip(goal(), async () => endless(stuckAfter),
+      await expect(exportZip(goal(), async () => slowFile(stuckAfter),
         { ...light, writable, signal: cancel.signal })).rejects.toMatchObject({ name: 'AbortError' })
       expect([seen.end, stopped]).toEqual(['aborted', true])
     }
@@ -196,6 +198,35 @@ describe('export', () => {
     await expect(exportZip(goal(), getFile, { ...light, writable, signal: AbortSignal.abort() }))
       .rejects.toMatchObject({ name: 'AbortError' })
     expect(seen).toEqual({ end: 'aborted', written: 0 })
+  })
+
+  test('can be cancelled without media, and without a place to write', async () => {
+    const plain = { ...goal(), media: [match] }
+    plain.clips[0]!.finish = []
+    for (const cancelAt of [1, 2, 3]) {
+      const cancel = new AbortController()
+      let [writes, end] = [0, '']
+      const writable = new WritableStream<Uint8Array>({
+        write() { if (++writes === cancelAt) cancel.abort() },
+        close() { end = 'closed' },
+        abort() { end = 'aborted' },
+      })
+      await expect(exportZip(plain, getFile, { ...light, writable, signal: cancel.signal }))
+        .rejects.toMatchObject({ name: 'AbortError' })
+      expect(end).toBe('aborted')
+    }
+    // At the very last moment, when everything is written but not closed.
+    const last = new AbortController()
+    const { seen, writable } = target()
+    await expect(exportZip(plain, getFile,
+      { ...light, writable, signal: last.signal, onProgress: () => last.abort() }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(seen.end).toBe('aborted')
+
+    const cancel = new AbortController()
+    await expect(exportZip(goal(), getFile,
+      { ...light, signal: cancel.signal, onProgress: () => cancel.abort() }))
+      .rejects.toMatchObject({ name: 'AbortError' })
   })
 
   test('a failure leaves nothing that looks finished', async () => {
@@ -305,6 +336,20 @@ describe('import', () => {
       expect([...files.values()].map((file) => file.name)).toEqual(['badge.png'])
       expect(project.media.every((one) => !('reason' in one))).toBe(true)
     })
+  })
+
+  test('files that are too large to unpack are missing, and smaller ones still fit', async () => {
+    const zip = zipped({ 'track.wav': new Uint8Array(1000), 'badge.png': new Uint8Array(300) })
+    const { files, missing } = await importZip(zip, { unpacked: 999 })
+    expect([...files.values()].map((file) => file.name)).toEqual(['badge.png'])
+    expect(missing[1]).toMatchObject({ media: { name: 'track.wav' }, reason:
+      'track.wav is too large to unpack here. Unpack the zip yourself, then choose the file.' })
+    // Together they are over the limit.
+    const both = await importZip(zip, { unpacked: 1200 })
+    expect(both.missing.map((one) => one.media.name)).toEqual(['match.mkv', 'badge.png'])
+    // Files that aren't compressed take no memory.
+    const stored = zipped({ 'track.wav': [new Uint8Array(1000), { level: 0 }] })
+    expect((await importZip(stored, { unpacked: 999 })).files.size).toBe(1)
   })
 
   test('an invalid or newer project says so', async () => {
