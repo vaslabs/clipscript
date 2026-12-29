@@ -69,6 +69,18 @@ test('ordinary captions always fit in ordinary frames', () => {
           expect.fail(`${length} characters, ${size}, ${width}x${height}`)
 })
 
+test.each([
+  ['capitals', 'WHAT A SAVE BY THE GOALKEEPER IN THE VERY LAST MINUTE OF THE MATCH! '],
+  ['long words', 'Donaudampfschifffahrtsgesellschaftskapitän Rindfleischetikettierungsgesetz '],
+  ['long words in capitals', 'UNBELIEVABLE GOALKEEPING CONGRATULATIONS EVERYONE '],
+])('so do %s, up to 1,200 characters', (_, sentence) => {
+  for (const [width, height] of [[1920, 1080], [1080, 1920]] as const)
+    for (const size of ['small', 'default', 'big'] as const)
+      for (let length = 1; length <= 1200; length += length < 1194 ? 7 : 1)
+        if (!captionFits({ words: sentence.repeat(30).slice(0, length), size }, width, height))
+          expect.fail(`${length} characters, ${size}, ${width}x${height}`)
+})
+
 test('a huge caption is refused at once, also while typing', () => {
   const project = goal()
   project.clips[0]!.finish.push(text('x', 'what a save '.repeat(100_000)))
@@ -115,4 +127,7 @@ test('new text lasts 2 s as watched', () => {
   const slowed = goal()
   slowed.clips[0]!.finish.push({ id: 'a', type: 'slow', factor: 0.5 }, { id: 'b', type: 'slow', factor: 0.5 })
   expect(add(slowed, undefined, 3)).toEqual({ start: 3, end: 3.5 })
+  // Slow motion for the whole clip slows its cuts too.
+  expect(add(slowed, 'p1', 1870)).toEqual({ start: 1870, end: 1870.5 })
+  expect(add(slowed, 'p2', 1872)).toEqual({ start: 1872, end: 1872.25 })
 })

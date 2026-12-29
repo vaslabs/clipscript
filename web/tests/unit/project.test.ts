@@ -205,3 +205,11 @@ describe('a new effect', () => {
 test('samples are what they say', () => {
   expect([match.kind, track.kind, badge.kind]).toEqual(['recording', 'music', 'image'])
 })
+
+test('the clock of a file is kept if it can be used, and dropped if not', () => {
+  const project: any = goal()
+  for (const value of [15360, undefined, 0, -1, 1.5, 'x', null, 2e9]) {
+    project.media[0].timescale = value
+    expect(parseProject(project).media[0]!.timescale).toBe(value === 15360 ? value : undefined)
+  }
+})

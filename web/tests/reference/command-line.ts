@@ -26,7 +26,9 @@ export async function tool(name: string, args: string[], cwd = ROOT, input = '')
     const { stdout } = await running
     return { ok: true, output: stdout }
   } catch (error) {
-    return { ok: false, output: String((error as { stderr?: string }).stderr || JSON.stringify(error) + error) }
+    // A program that crashed says nothing itself; only the signal tells.
+    const { stderr, signal, message } = error as Error & { stderr?: string; signal?: string }
+    return { ok: false, output: stderr || (signal ? `${name} was stopped by ${signal}.` : message) }
   }
 }
 
@@ -34,7 +36,7 @@ export async function tool(name: string, args: string[], cwd = ROOT, input = '')
 export async function inParallel<T, R>(items: T[], work: (item: T, index: number) => Promise<R>) {
   const results: R[] = []
   let next = 0
-  await Promise.all(Array.from({ length: Math.max(2, cpus().length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(4, Math.max(2, cpus().length)) }, async () => {
     for (let i = next++; i < items.length; i = next++) results[i] = await work(items[i]!, i)
   }))
   return results

@@ -8,7 +8,7 @@
  */
 import {
   type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
-  finishSpan, type Id,
+  finishSpan, type Id, lengthened,
   MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId, type Part, partProblem, type Project,
   type Range, sameNameKey, TOO_MANY_EFFECTS, TOO_MANY_PARTS,
 } from './project.ts'
@@ -108,14 +108,28 @@ function settled(clip: Clip): Clip {
 // Cuts
 
 function tidyPart(part: Part, media: readonly Media[]): Part {
+  const tidy = clamped(part, media)
+  checked(partProblem(tidy, media))
+  return tidy
+}
+
+function clamped(part: Part, media: readonly Media[]): Part {
   const length = media.find((one) => one.id === part.mediaId)?.duration
   const past = length !== undefined && part.end > length && part.end <= length + END_TOLERANCE
-  const tidy = {
+  return {
     ...part, start: floorToMillisecond(part.start),
     end: floorToMillisecond(past ? length : part.end),
   }
-  checked(partProblem(tidy, media))
-  return tidy
+}
+
+/** A cut that was fine, after its recording changed. */
+function refitted(part: Part, media: readonly Media[]): Part {
+  const tidy = clamped(part, media)
+  // All of it may be in the moment that is gone.
+  if (tidy.start >= tidy.end) tidy.start = Math.max(0, floorToMillisecond(tidy.end - 0.001))
+  const refit = lengthened(tidy, media)
+  checked(partProblem(refit, media))
+  return refit
 }
 
 /**
@@ -217,11 +231,15 @@ function effectsAt(project: Project, place: Place) {
   }
 }
 
-/** What `newEffect` needs to know about a place. `at` is the current moment on its clock. */
+/**
+ * What `newEffect` needs to know about a place. `at` is the current moment on its clock. For a
+ * cut, the effects of the whole clip count too, as its slow motion also slows the cut.
+ */
 export function effectContext(project: Project, place: Place,
   more: { at?: number; mediaId?: Id } = {}): EffectContext {
   const { span, effects } = effectsAt(project, place)
-  return { span: span ?? { start: 0, end: 0 }, effects, ...more }
+  const later = place.partId === undefined ? [] : need(project.clips, place.clipId, 'clip').finish
+  return { span: span ?? { start: 0, end: 0 }, effects: [...effects, ...later], ...more }
 }
 
 function tidyEffect(effect: Effect): Effect {
@@ -363,7 +381,8 @@ export function addMedia(project: Project, media: Media): Project {
 
 /**
  * For facts learnt later, or when a file was moved, renamed or replaced. Cuts that end a moment
- * after the new end are shortened; if one ends later than that, it throws.
+ * after the new end are shortened, and any left without two frames are lengthened. If one ends
+ * later than that, it throws.
  */
 export function updateMedia(project: Project, mediaId: Id,
   changes: Partial<Omit<Media, 'id'>>): Project {
@@ -376,7 +395,7 @@ export function updateMedia(project: Project, mediaId: Id,
     for (const effect of [...clip.finish, ...clip.parts.flatMap((part) => part.effects)])
       if ('mediaId' in effect && effect.mediaId === mediaId)
         checked(effectProblem(effect, all, null, null))
-    const parts = clip.parts.map((part) => part.mediaId === mediaId ? tidyPart(part, all) : part)
+    const parts = clip.parts.map((part) => part.mediaId === mediaId ? refitted(part, all) : part)
     return settled({ ...clip, parts })
   })
   return updated(project, { media: all, clips })

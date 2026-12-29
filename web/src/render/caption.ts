@@ -214,7 +214,10 @@ export function setCaptionFont(context: Context, size: number, family: string): 
   context.textBaseline = 'alphabetic'
 }
 
-/** Measures with a canvas. Montserrat Bold must have been loaded under the name `family`. */
+/**
+ * Measures with a canvas. `family` must come from `loadCaptionFont`. Don't check for the font
+ * with document.fonts.check(): it returns true even without it, and widths would be wrong.
+ */
 export function canvasMeasure(context: Context, family: string): Measure {
   return (text, size) => {
     setCaptionFont(context, size, family)
@@ -237,9 +240,10 @@ export function canvasMeasure(context: Context, family: string): Measure {
 const KERNING = [0.96, 0.97, 0.98, 0.99, 1, 1.01, 1.02]
 
 /**
- * Whether a caption is sure to fit in a frame, without a font, so that it can run while someone
+ * Whether a caption fits in a frame, judged without a font, so that it can run while someone
  * types. It follows layoutCaption, but adds up the widths of words instead of measuring lines.
  * It is careful: very long captions, in the smallest letters, may be refused although they fit.
+ * It is not a guarantee: a few repeated pairs, such as ľ and ', are wider than KERNING allows.
  */
 export function captionFits(caption: Pick<Caption, 'words' | 'size'>, width: number,
   height: number): boolean {

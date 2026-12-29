@@ -1,6 +1,6 @@
 import {
   cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
-  lengthAfter, lengthsThrough,
+  lengthAfter, lengthsThrough, type Rate,
 } from './time.ts'
 
 export type Id = string
@@ -113,7 +113,7 @@ export type EffectContext = {
   at?: number
   /** The file for music or a logo. */
   mediaId?: Id
-  /** The effects already there: slow motion makes text cover less of the recording. */
+  /** The effects that apply there: slow motion makes text cover less of the recording. */
   effects?: readonly Effect[]
 }
 
@@ -211,6 +211,30 @@ export function mediaProblem(media: Media): string | null {
   return null
 }
 
+/** Some files, such as .mkv, keep times in whole milliseconds, so a frame may start this late. */
+const LATE = 0.0005
+
+/** Frames that start within these times count; the one on screen at the start does not. */
+function hasTwoFrames({ start, end }: Range, fps: Rate): boolean {
+  return frameTime(firstFrameFrom(start, fps) + 1, fps) + LATE < end - 1e-6
+}
+
+/**
+ * Projects may have shorter cuts, from before this rule or before the frame rate was known, and
+ * neither they nor their recording should be refused. The end moves to give such a cut two
+ * frames, or the start if the recording ends there. Other cuts stay as they are.
+ */
+export function lengthened(part: Part, media: readonly Media[]): Part {
+  const { fps, duration = Infinity } = media.find((one) => one.id === part.mediaId) ?? {}
+  if (!fps || part.start < 0 || cutLength(part) <= 0 || part.end > duration + 1e-6
+      || hasTwoFrames(part, fps)) return part
+  const third = frameTime(firstFrameFrom(part.start, fps) + 2, fps)
+  const longer = { ...part, end: floorToMillisecond(Math.max(part.end, Math.min(third, duration))) }
+  if (hasTwoFrames(longer, fps)) return longer
+  const lastButOne = Math.max(0, firstFrameFrom(longer.end - LATE - 1e-6, fps) - 2)
+  return { ...longer, start: Math.min(part.start, floorToMillisecond(frameTime(lastButOne, fps))) }
+}
+
 export function partProblem(part: Part, media: readonly Media[]): string | null {
   const recording = media.find((one) => one.id === part.mediaId)
   if (recording?.kind !== 'recording') return 'The recording is missing.'
@@ -220,8 +244,9 @@ export function partProblem(part: Part, media: readonly Media[]): string | null 
   if (end <= start) return 'The end must be after the start.'
   if (recording.duration !== undefined && end > recording.duration + 1e-6)
     return `The recording is only ${formatTime(recording.duration)} long.`
-  if (recording.fps && frameTime(firstFrameFrom(start, recording.fps), recording.fps) >= end - 1e-6)
-    return 'The cut is too short: it needs at least one frame.'
+  // Published versions of make-video.sh never finish if a single frame is slowed and joined.
+  if (recording.fps && !hasTwoFrames({ start, end }, recording.fps))
+    return 'A cut needs at least two frames.'
   return null
 }
 
@@ -420,11 +445,11 @@ function readClip(value: unknown, media: Media[], where: string): Clip {
     const here = `${where}, cut ${i + 1}`
     const inside = new Reader(here)
     const fields = inside.fields(one)
-    const part = {
+    const part = lengthened({
       id: inside.id(fields), mediaId: inside.id(fields, 'mediaId'),
       start: inside.number(fields, 'start'), end: inside.number(fields, 'end'),
       effects: readEffects(fields.effects, here),
-    }
+    }, media)
     const problem = partProblem(part, media)
     if (problem) inside.fail(problem)
     checkEffects(part.effects, media, part, cutLength(part), here)

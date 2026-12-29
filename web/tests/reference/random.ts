@@ -34,9 +34,12 @@ export function randomProject(random: () => number, media: Media[]): Project {
 
   const anyPart = () => {
     const recording = pick(recordings)
-    const start = random() < 0.2 ? 0 : from(0, recording.duration! - 0.6)
+    // At least two frames, wherever it starts.
+    const [frames, seconds] = recording.fps!
+    const least = Math.max(0.55, 2 * seconds / frames + 0.01)
+    const start = random() < 0.2 ? 0 : from(0, recording.duration! - least - 0.05)
     const end = random() < 0.2 ? recording.duration! + 0.02
-      : Math.min(recording.duration!, start + from(0.55, 6))
+      : Math.min(recording.duration!, start + from(least, 6))
     return newPart(recording.id, start, end)
   }
   const place = (): Place =>

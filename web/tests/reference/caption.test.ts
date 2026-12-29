@@ -75,6 +75,32 @@ test('random captions in small frames: never accepted if Python refuses', async 
   expect(ours.filter((fits) => !fits).length - refused).toBeLessThan(60)
 }, 60_000)
 
+test('captions people would write, in ordinary frames: always the same verdict', async () => {
+  const random = randomNumbers(40)
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
+  const words = ('What a save by the goalkeeper in the last minute GOAL! UNBELIEVABLE "Again," '
+    + 'Très bien Ещё раз гол 100% 3-2 congratulations Donaudampfschifffahrtsgesellschaft '
+    + 'I // AVATAR office').split(' ')
+  const frames = [[1920, 1080], [1080, 1920], [1280, 720], [1080, 1080], [640, 360], [320, 180]] as const
+  const cases = Array.from({ length: 200 }, (): Case => {
+    const [width, height] = pick(frames)
+    const count = 1 + Math.floor(random() * 40)
+    return {
+      width, height, effect: caption(Array.from({ length: count }, () => pick(words)).join(' '),
+        { size: pick(TEXT_SIZES) }),
+    }
+  })
+  // Far too long, so that both verdicts occur. The tests with tiny frames look close to the limit.
+  for (let i = 0; i < 4; i++) {
+    const long = Array.from({ length: 400 + i * 50 }, () => pick(words)).join(' ')
+    cases.push({ width: 320, height: 180, effect: caption(long, { size: pick(TEXT_SIZES) }) })
+  }
+  const { layouts } = await askPython(cases, [], false)
+  expect(layouts.filter(({ error }) => error)).toHaveLength(4)
+  expect(cases.filter(({ effect, width, height }, i) =>
+    captionFits(effect, width, height) === Boolean(layouts[i]!.error))).toEqual([])
+}, 60_000)
+
 test('the longest captions that we accept are accepted by Python', async () => {
   const cases: Case[] = []
   const texts = ['What a save, and 3 more: "Très bien!" Ещё раз. ', 'w', 'AVATAR ', 'il1 ', '. / ', '""11 ']

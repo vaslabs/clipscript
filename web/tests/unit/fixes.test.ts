@@ -7,7 +7,9 @@ import {
 import {
   type Clip, type Effect, MAX_EFFECTS, type Media, newPart, parseProject, ProjectError,
 } from '../../src/model/project.ts'
-import { clipLength, joinedLength, tidyNumber } from '../../src/model/time.ts'
+import {
+  clipLength, floorToMillisecond, frameTime, joinedLength, tidyNumber,
+} from '../../src/model/time.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
 const mutes = (count: number): Effect[] =>
@@ -58,13 +60,66 @@ describe('media facts', () => {
   })
 })
 
-describe('a cut needs a frame', () => {
-  const short = one({}, [{ ...match, duration: 12 }])
-  test('that starts inside it', () => {
-    expect(() => addPart(short, 'c', newPart('match', 11.984, 12))).toThrow('at least one frame')
-    expect(() => addPart(short, 'c', newPart('match', 1.001, 1.01))).toThrow('at least one frame')
-    expect(addPart(short, 'c', newPart('match', 11.983, 12)).clips[0]!.parts).toHaveLength(1)
-    expect(addPart(short, 'c', newPart('match', 1 / 60, 2 / 60)).clips[0]!.parts).toHaveLength(1)
+describe('a cut needs two frames', () => {
+  const recording = { ...match, duration: 12 }
+  const short = one({}, [recording])
+  test('that start inside it', () => {
+    for (const [start, end] of [
+      [11.984, 12], [11.983, 12], [1.001, 1.01], [1, 1.017], [1 / 60, 2 / 60]])
+      expect(() => addPart(short, 'c', newPart('match', start!, end!)))
+        .toThrow('A cut needs at least two frames.')
+    for (const [start, end] of [[11.966, 12], [1, 1.018], [1 / 60, 3 / 60]])
+      expect(addPart(short, 'c', newPart('match', start!, end!)).clips[0]!.parts).toHaveLength(1)
+  })
+  test.each<[string, [number, number], [number, number]]>([
+    ['one frame', [1, 1.01], [1, 1.033]],
+    ['no frame', [1.001, 1.01], [1.001, 1.05]],
+    ['one frame at the very end', [11.983, 12], [11.966, 12]],
+    ['no frame at the very end', [11.99, 12], [11.966, 12]],
+    ['one frame if times are whole milliseconds, as in .mkv', [1, 1.017], [1, 1.033]],
+    ['two frames, as it is', [1, 1.018], [1, 1.018]],
+  ])('a saved project with a shorter cut still opens: %s', (_, [start, end], [first, last]) => {
+    const words = text('t', 'Hi', { range: { start, end } })
+    const saved = one({ parts: [part('p', start, end, [words])] }, [recording])
+    const opened = parseProject(saved)
+    expect(opened).toEqual(one({ parts: [part('p', first, last, [words])] }, [recording]))
+    expect(parseProject(opened)).toEqual(opened)
+  })
+  test('also where the last frame starts too close to the end to count', () => {
+    const ending = { ...match, duration: 12.017 }
+    const opened = parseProject(one({ parts: [part('p', 12, 12.017)] }, [ending]))
+    expect(opened.clips[0]!.parts[0]).toMatchObject({ start: 11.983, end: 12.017 })
+  })
+  test.each<[number, number]>([[60, 1], [60_000, 1001], [30, 1], [30_000, 1001]])(
+    'the shortest cut by keyboard at %d/%d: I, two steps, O', (...fps) => {
+      const start = (frame: number) => floorToMillisecond(frameTime(frame, fps))
+      const project = one({}, [{ ...match, fps }])
+      for (let n = 0; n < 5000; n++) {
+        const cut = (steps: number) => () => addPart(project, 'c', newPart('match', start(n), start(n + steps)))
+        expect(cut(2), `${n}`).not.toThrow()
+        // O leaves out the frame on screen, so this is one frame.
+        expect(cut(1), `${n}`).toThrow('at least two frames')
+      }
+    })
+  test.each<[string, object, [number, number], object, [number, number]]>([
+    ['the frame rate', { fps: undefined }, [1, 1.01], { fps: [60, 1] }, [1, 1.033]],
+    ['a shorter length', { duration: 12.04 }, [11.975, 12.04], { duration: 12 }, [11.966, 12]],
+    ['a length before the cut', { duration: 12.04 }, [12.005, 12.04], { duration: 12 }, [11.966, 12]],
+  ])('learning %s lengthens a cut instead of refusing the file', (_, old, [start, end], facts, [first, last]) => {
+    const words = text('t', 'Hi', { range: { start, end } })
+    const project = one({ parts: [part('p', start, end, [words])] }, [{ ...recording, ...old }])
+    const learnt = updateMedia(project, 'match', facts)
+    expect(learnt.clips[0]!.parts[0]).toMatchObject({ start: first, end: last, effects: [{ words: 'Hi' }] })
+    expect(parseProject(learnt)).toEqual(learnt)
+  })
+  test('but not if the recording has no room, or the times are wrong', () => {
+    for (const [start, end, duration, problem] of [
+      [0, 0.016, 0.016, 'at least two frames'], [5, 5, 12, 'after the start'],
+      [12.5, 12.51, 12, 'only 00:12 long'],
+    ] as const) {
+      const saved = one({ parts: [part('p', start, end)] }, [{ ...match, duration }])
+      expect(() => parseProject(saved)).toThrow(problem)
+    }
   })
   test('unless the frame rate is not known yet', () => {
     const { fps: _, ...unknown } = match

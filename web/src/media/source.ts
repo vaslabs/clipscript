@@ -51,11 +51,13 @@ export class Recording {
   /** Seconds from 0 to the end of the picture, never past the length the file states. */
   readonly duration: number
   readonly hasAudio: boolean
+  /** How many ticks a second the file counts its picture's times in: 1000 in an MKV. */
+  readonly timescale: number
   /** False if this browser can't decode the sound. The command line still can. */
   readonly canPlaySound: boolean
 
   private constructor(input: Input, video: InputVideoTrack, sound: InputAudioTrack | null, facts: {
-    width: number; height: number; fps: number; duration: number
+    width: number; height: number; fps: number; duration: number; timescale: number
     zero: number; first: number; end: number; canPlaySound: boolean
   }) {
     this.#input = input
@@ -68,6 +70,7 @@ export class Recording {
     this.height = facts.height
     this.fps = facts.fps
     this.duration = facts.duration
+    this.timescale = facts.timescale
     this.hasAudio = sound !== null
     this.canPlaySound = facts.canPlaySound
   }
@@ -90,7 +93,7 @@ export class Recording {
       const first = await video.getFirstTimestampOrNull()
       if (first === null) throw new CantOpen('damaged')
       const sound = await input.getPrimaryAudioTrack()
-      const [width, height, rate, end, stated, zero, canPlaySound] = await Promise.all([
+      const [width, height, rate, end, stated, zero, canPlaySound, timescale] = await Promise.all([
         video.getDisplayWidth(),
         video.getDisplayHeight(),
         video.computeFrameRateMetrics(),
@@ -98,10 +101,12 @@ export class Recording {
         input.getDurationFromMetadata(),
         startOf(input, tracks),
         sound ? sound.canDecode() : false,
+        video.getTimeResolution(),
       ])
       const duration = Math.min(end, stated ?? Infinity) - zero
       return new Recording(input, video, sound, {
         width, height, fps: rate.bestGuessFrameRate, duration, zero, first, end, canPlaySound,
+        timescale,
       })
     } catch (error) {
       input.dispose()
