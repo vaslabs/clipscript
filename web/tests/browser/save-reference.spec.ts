@@ -1,6 +1,7 @@
 /** Videos saved in the browser are the ones that ./make-video.sh makes of the same clip. */
 import { join } from 'node:path'
 import type { Media } from '../../src/model/project.ts'
+import { planClip } from '../../src/render/plan.ts'
 import { makeRecording, numbersIn, run, soundIn } from '../media.ts'
 import { temporaryFolder } from '../reference/command-line.ts'
 import { badge, match, text, track } from '../unit/samples.ts'
@@ -31,7 +32,7 @@ test.afterAll(() => folder.remove())
 type Compared = Case & {
   /** Where the numbers are in the finished picture, if they can be read. The sound is a steady tone. */
   numbers?: string
-  /** SSIM isn't compared, as the look is only similar. */
+  /** SSIM is only compared outside of a tape's time, as the look is only similar. */
   similar?: true
   /** Slow motion is stretched by other means, so waves don't match one by one. */
   stretched?: true
@@ -57,6 +58,18 @@ const CASES: Compared[] = [
     cut('tv', 2, 4, [{ id: 'u', type: 'volume', amount: 1.5 },
       { id: 'k', type: 'shake', range: { start: 2.5, end: 3.2 }, strength: 0.03 }]),
   ], finish: [{ id: 'v', type: 'vertical', fit: 'center' }, { id: 'l', type: 'logo', mediaId: 'logo', size: 0.15, position: 'top-right' }] },
+  { name: 'part-looks', stretched: true, parts: [cut('moving', 1, 4, [
+    { id: 's', type: 'slow', factor: 0.5, range: { start: 1.4, end: 1.9 } },
+    { id: 'b', type: 'black-and-white', range: { start: 1.7, end: 2.3 } },
+    { id: 'c', type: 'black-and-white', range: { start: 3.1, end: 3.6 } },
+    { id: 'u', type: 'volume', amount: 2, range: { start: 1.7, end: 2.6 } }])] },
+  { name: 'part-mute', parts: [cut('moving', 1, 3, [{ id: 'q', type: 'mute', range: { start: 1.5, end: 2.2 } }]),
+    cut('moving', 4, 6)], finish: [{ id: 'm', type: 'music', mediaId: 'music', volume: 0.4 },
+    { id: 'r', type: 'mute', range: { start: 2.5, end: 3 } }] },
+  { name: 'part-tape', similar: true, parts: [cut('moving', 1, 4, [
+    { id: 'z', type: 'zoom', amount: 1.5, position: 'left', range: { start: 1.5, end: 2.5 } },
+    { id: 'k', type: 'shake', range: { start: 2, end: 2.6 }, strength: 0.03 },
+    { id: 'v', type: 'vhs', strength: 0.5, range: { start: 1.8, end: 3 } }])] },
   { name: 'tape', similar: true, parts: [cut('moving', 1, 4)], finish: [{ id: 'v', type: 'vhs', strength: 0.5 }] },
 ]
 
@@ -96,6 +109,12 @@ for (const one of CASES) {
     })
     console.log(`${one.name}: ${alike.length} frames, SSIM at least ${y} (${all} with colors) at frame ${worst}, `
       + `length ${ours.length} and ${theirs.length}, sound at most ${loudest} dB apart and ${shifts.join()} samples off`)
+    const plan = planClip(projectOf(one, media), 'c')
+    const clean = alike.filter((_, n) => !plan.frameAt(n).steps.some(({ type }) => type === 'vhs'))
+    if (one.name === 'part-tape') {
+      expect(alike.length - clean.length).toBe(72)
+      expect(Math.min(...clean.map((frame) => frame.all))).toBeGreaterThanOrEqual(0.95)
+    }
     if (!one.similar) expect(all).toBeGreaterThanOrEqual(0.95)
     if (!one.similar) expect(y).toBeGreaterThanOrEqual(0.95)
     expect(loudest).toBeLessThan(1)

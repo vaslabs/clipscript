@@ -40,7 +40,7 @@ export type Step<T extends EffectType = EffectType> = {
   /** Where people can add it. An imported project may have it elsewhere, which also works. */
   cut?: Offer
   clip?: Offer
-  /** A second one would only repeat the first. */
+  /** A second one would only repeat the first, unless each has its own time. */
   once: boolean
   /** False if only the command line can do it. */
   inBrowser: boolean
@@ -61,6 +61,7 @@ const nameOfFile = (media: readonly Media[], id: string) =>
   media.find((one) => one.id === id)?.name ?? 'file missing'
 const position = (label = 'Position'): Field => ({ kind: 'position', key: 'position', label })
 const percent = (value: number) => `${Number((value * 100).toFixed(1))}%`
+const when: Field = { kind: 'range', key: 'range', label: 'When', optional: true }
 const times = (value: number) => `${Number(value.toFixed(3))}×`
 
 const step = <T extends EffectType>(one: Step<T>) => one as unknown as Step
@@ -79,21 +80,20 @@ export const STEPS: readonly Step[] = [
   step<'volume'>({
     type: 'volume', name: 'Volume', about: 'Makes the sound louder or quieter.',
     cut: 'more', clip: 'more', once: true, inBrowser: true,
-    fields: [{ kind: 'number', key: 'amount', label: 'Loudness', min: 0, max: 10, step: 0.1, as: 'times' }],
+    fields: [{ kind: 'number', key: 'amount', label: 'Loudness', min: 0, max: 10, step: 0.1, as: 'times' }, when],
     summary: ({ amount }) => times(amount),
   }),
   step<'mute'>({
     type: 'mute', name: 'Mute', about: 'Removes the sound of the recording.',
-    cut: 'shown', clip: 'more', once: true, inBrowser: true, fields: [],
+    cut: 'shown', clip: 'more', once: true, inBrowser: true, fields: [when],
     summary: () => 'sound of the recording off',
-    note: (_, inCut) => inCut ? 'Removes the sound of this cut. Music on the whole clip still plays.'
-      : 'Removes the sound of the recording. Music below it still plays.',
+    note: ({ range }, inCut) => `Removes the sound of ${inCut ? 'this cut' : 'the recording'}${
+      range ? ' during this time' : ''}. Music ${inCut ? 'on the whole clip' : 'below it'} still plays.`,
   }),
   step<'slow'>({
     type: 'slow', name: 'Slow', about: 'Slow motion, sound included.',
     cut: 'shown', once: true, inBrowser: true,
-    fields: [{ kind: 'number', key: 'factor', label: 'Speed', min: 0.1, max: 0.99, step: 0.01, as: 'times' },
-      { kind: 'range', key: 'range', label: 'When', optional: true }],
+    fields: [{ kind: 'number', key: 'factor', label: 'Speed', min: 0.1, max: 0.99, step: 0.01, as: 'times' }, when],
     summary: ({ factor }) => factor === 0.5 ? 'half speed' : `${times(factor)} speed`,
     note: ({ factor }) => factor < 0.3
       ? 'Very slow parts look choppy, because frames are repeated.' : undefined,
@@ -103,7 +103,7 @@ export const STEPS: readonly Step[] = [
     cut: 'shown', once: true, inBrowser: true,
     fields: [{
       kind: 'number', key: 'amount', label: 'Size', min: 1, max: 10, slides: 4, step: 0.1, as: 'times',
-    }, position('Towards'), { kind: 'range', key: 'range', label: 'When', optional: true }],
+    }, position('Towards'), when],
     summary: ({ amount, position: to }) => `${times(amount)}, ${plain(to)}`,
     note: () => 'In the finished clip, you can also drag the picture.',
   }),
@@ -121,7 +121,7 @@ export const STEPS: readonly Step[] = [
   }),
   step<'black-and-white'>({
     type: 'black-and-white', name: 'Black and white', about: 'Takes the color out of the picture.',
-    cut: 'more', clip: 'more', once: true, inBrowser: true, fields: [],
+    cut: 'more', clip: 'more', once: true, inBrowser: true, fields: [when],
     summary: () => '', note: () => 'Takes the color out of the picture.',
   }),
   step<'shake'>({
@@ -134,7 +134,7 @@ export const STEPS: readonly Step[] = [
   step<'vhs'>({
     type: 'vhs', name: 'Old tape', about: 'Looks like an old video tape.',
     cut: 'more', clip: 'more', once: true, inBrowser: true,
-    fields: [{ kind: 'number', key: 'strength', label: 'Strength', min: 0, max: 1, step: 0.05, as: 'percent' }],
+    fields: [{ kind: 'number', key: 'strength', label: 'Strength', min: 0, max: 1, step: 0.05, as: 'percent' }, when],
     summary: ({ strength }) => percent(strength),
   }),
   step<'logo'>({
@@ -253,12 +253,21 @@ const AFTER_FADE: Partial<Record<EffectType, string>> = {
 const counts = (type: EffectType) => (one: Effect) =>
   one.type === type && (one.type !== 'text' || one.words.trim() !== '')
 
+const timesOf = (effect: Effect) => 'range' in effect ? effect.range : undefined
+
+/** Whether two effects of one list are ever there at the same moment. */
+function meet(one: Effect, other: Effect): boolean {
+  const [a, b] = [timesOf(one), timesOf(other)]
+  return !a || !b || a.start < b.end && b.start < a.end
+}
+
 /**
  * What a person may not expect from the place of an effect, or null. `effects` is the list it is
  * in: one of the clip's cuts, or its finish, which runs after everything in the cuts.
  */
 export function orderWarning(clip: Clip, effects: readonly Effect[], index: number): Warning | null {
-  const { type } = effects[index]!
+  const effect = effects[index]!
+  const { type } = effect
   const above = effects.slice(0, index)
   const touches = TOUCHES[type]
   if (touches) {
@@ -267,11 +276,12 @@ export function orderWarning(clip: Clip, effects: readonly Effect[], index: numb
       && clip.parts.some((part) => part.effects.some(counts(other)))
     // Only moving it into the cuts helps, and that also puts it before this list's text.
     if (type === 'vertical' && inCuts) return { text: `${does} in your cuts.`, fix: 'shape' }
-    if (above.some(counts(other))) return { text: `${does} above it.`, fix: 'sort' }
+    if (above.some((one) => counts(other)(one) && meet(one, effect))) return { text: `${does} above it.`, fix: 'sort' }
     if (inCuts) return { text: `${does} in your cuts.` }
   }
   if (type !== 'fade-out' && above.some(counts('fade-out')))
-    return { text: AFTER_FADE[type] ?? 'Fade out usually comes last.', fix: 'sort' }
+    // A tape for a part of the time may be over by then.
+    return { text: !(type === 'vhs' && effect.range) && AFTER_FADE[type] || 'Fade out usually comes last.', fix: 'sort' }
   return null
 }
 

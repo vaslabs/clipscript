@@ -56,10 +56,11 @@ export type PlannedFrame = {
 export type SoundChange =
   /** Stretch it, or only `part` of it, without changing its pitch. All of it then lasts `length`. */
   | { type: 'slow'; factor: number; length: number; part?: Range }
-  | { type: 'mute' }
+  /** With a `part`, only then: `partly` in sound.ts says how it starts and ends. */
+  | { type: 'mute'; part?: Range }
   /** Add this file from its beginning, for at most `length`. */
   | { type: 'music'; mediaId: Id; volume: number; length: number }
-  | { type: 'volume'; amount: number }
+  | { type: 'volume'; amount: number; part?: Range }
   | { type: 'fade-out'; start: number; length: number }
   /** Not possible in the browser. */
   | { type: 'denoise'; mode: DenoiseMode }
@@ -255,9 +256,13 @@ function zoom(before: Stream, effect: Extract<Effect, { type: 'zoom' }>, clock: 
   const { width, height } = before
   const amount = tidyNumber(effect.amount)
   const from = crop(before, { width: width / amount, height: height / amount }, effect.position)
-  const step: Step = { type: 'crop', from, width, height }
-  if (!effect.range) return change(before, () => step)
-  const { start, count } = framesFor(effect.range, clock, before.fps)
+  return changeDuring(before, { type: 'crop', from, width, height }, effect.range, clock)
+}
+
+/** The same step for every frame, or only for those of a range. */
+function changeDuring(before: Stream, step: Step, range: Range | undefined, clock: PacedClock): Stream {
+  if (!range) return change(before, () => step)
+  const { start, count } = framesFor(range, clock, before.fps)
   return change(counted(before), (i) => i >= start && i < start + count ? step : null)
 }
 
@@ -363,14 +368,17 @@ function shake(before: Stream, effect: Extract<Effect, { type: 'shake' }>, clock
 /** Does effects in their order to a picture and its sound. */
 function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound: SoundChange[]): Stream {
   let clock: PacedClock = { ...place, pace: pacesThrough(place, [])[0]! }
+  /** An effect's times as watched. */
+  const partOf = (times: Range | undefined): { part?: Range } => {
+    if (!times) return {}
+    const { start, end } = exactly(times, clock)
+    return { part: { start: watchedAt(clock.pace, start), end: watchedAt(clock.pace, end) } }
+  }
   for (const effect of effects) {
     switch (effect.type) {
       case 'slow': {
         const factor = tidyNumber(effect.factor)
-        const range = effect.range && exactly(effect.range, clock)
-        const part = range && {
-          start: watchedAt(clock.pace, range.start), end: watchedAt(clock.pace, range.end),
-        }
+        const { part } = partOf(effect.range)
         const pace = paceAfter(clock.pace, effect, clock)
         clock = { ...clock, pace, length: pace.at(-1)![1] }
         picture = slow(picture, factor, clock.length, part)
@@ -388,10 +396,12 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
         sound.push({ type: 'fade-out', start, length })
         break
       }
-      case 'black-and-white': picture = change(picture, () => ({ type: 'black-and-white' })); break
+      case 'black-and-white':
+        picture = changeDuring(picture, { type: 'black-and-white' }, effect.range, clock)
+        break
       case 'vhs': {
         const strength = tidyNumber(effect.strength)
-        picture = change(picture, () => ({ type: 'vhs', strength }))
+        picture = changeDuring(picture, { type: 'vhs', strength }, effect.range, clock)
         break
       }
       case 'logo': {
@@ -407,16 +417,23 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
           length: clock.length,
         })
         break
-      case 'volume': sound.push({ type: 'volume', amount: tidyNumber(effect.amount) }); break
+      case 'volume':
+        sound.push({ type: 'volume', amount: tidyNumber(effect.amount), ...partOf(effect.range) })
+        break
       case 'denoise': sound.push({ type: 'denoise', mode: effect.mode }); break
-      case 'mute': sound.push({ type: 'mute' }); break
+      case 'mute': sound.push({ type: 'mute', ...partOf(effect.range) }); break
     }
   }
   return picture
 }
 
+/** Whether nothing of the sound so far is left. */
+export function silences(one: SoundChange): boolean {
+  return one.type === 'mute' && !one.part
+}
+
 function hasSound(before: boolean, changes: readonly SoundChange[]): boolean {
-  return changes.reduce((has, { type }) => type === 'music' || (has && type !== 'mute'), before)
+  return changes.reduce((has, one) => one.type === 'music' || (has && !silences(one)), before)
 }
 
 function join(parts: Stream[], counts: number[]): Stream {

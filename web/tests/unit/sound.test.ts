@@ -219,3 +219,56 @@ test('slow motion for a part leaves the sound before and after it as it is', asy
     expect(level, `at ${at}`).toBeGreaterThan(5 * rest)
   }
 })
+
+/** The left side of three seconds, changed from 1 s to 2 s. */
+const during = async (change: SoundChange, made: Made = tone(440), more: SoundChange[] = []) =>
+  (await prepareSound(planned([from(3, [change, ...more])]),
+    reader({ rec: [made, 3], song: [tone(200, 0.3), 60] })).read(0, 3)).left
+const part = { start: 1, end: 2 }
+const MOMENT = RATE / 1000
+const flat: Made = () => 0.4
+
+test('a mute or volume for a part of the time is exact, and the rest stays as it is', async () => {
+  const plain = await during({ type: 'volume', amount: 1 }, noise(0.8))
+  for (const change of [{ type: 'mute', part }, { type: 'volume', amount: 0.5, part },
+    { type: 'volume', amount: 10, part }] satisfies SoundChange[]) {
+    const left = await during(change, noise(0.8))
+    const changed = Array.from(left.keys()).filter((i) => left[i] !== plain[i])
+    expect(Math.abs(changed[0]! - RATE)).toBeLessThanOrEqual(MOMENT)
+    expect(Math.abs(changed.at(-1)! - 2 * RATE)).toBeLessThanOrEqual(MOMENT)
+    const inside = left.subarray(RATE, 2 * RATE)
+    if (change.type === 'mute') expect(peak({ left: inside, right: inside })).toBe(0)
+    else expect(peak({ left: inside, right: inside })).toBeLessThanOrEqual(0.950001)
+  }
+})
+
+test('it changes over a millisecond, so nothing clicks, and mutes in a row leave no gap', async () => {
+  for (const change of [{ type: 'mute', part }, { type: 'volume', amount: 2, part }] satisfies SoundChange[]) {
+    const left = await during(change, flat)
+    expect(left[RATE - MOMENT / 2]).toBeCloseTo(change.type === 'mute' ? 0.2 : 0.6, 4)
+    const steepest = left.reduce((most, one, i) => Math.max(most, Math.abs(one - left[Math.max(0, i - 1)]!)), 0)
+    expect(steepest).toBeLessThan(0.4 / MOMENT * 1.01)
+  }
+  const left = await during({ type: 'mute', part: { start: 0, end: 1 } }, flat,
+    [{ type: 'mute', part: { start: 1, end: 3 } }])
+  expect(peak({ left, right: left })).toBe(0)
+})
+
+test('music after a mute for a part of the time is heard in full', async () => {
+  const left = await during({ type: 'mute', part }, tone(440, 0.4), [music(1, 3)])
+  expect(measureTone(left.subarray(RATE, 2 * RATE), 200).level).toBeCloseTo(0.3, 3)
+  expect(measureTone(left.subarray(RATE, 2 * RATE), 440).level).toBeLessThan(0.001)
+  expect(measureTone(left.subarray(0, RATE - MOMENT), 440).level).toBeCloseTo(0.4, 3)
+})
+
+test('any stretch of sound with changed parts is the same as that part of the whole', async () => {
+  const plan = planned([from(4, [{ type: 'volume', amount: 4, part: { start: 0.5, end: 2.2 } },
+    { type: 'mute', part: { start: 1, end: 1.3 } }, slow(0.8, 5)], { duration: 5 })])
+  const whole = await prepareSound(plan, loud()).read(0, 5)
+  const clip = prepareSound(plan, loud())
+  for (const [start, end] of [[2.6, 2.9], [0.6, 0.7], [1.2, 1.3], [4, 5]] as const) {
+    const { left } = await clip.read(start, end)
+    const at = Math.round(start * RATE)
+    expect(left.reduce((most, one, k) => Math.max(most, Math.abs(one - whole.left[at + k]!)), 0)).toBeLessThan(1e-6)
+  }
+})

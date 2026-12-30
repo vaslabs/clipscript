@@ -112,10 +112,12 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
       effect.position !== 'top-right' && `:${effect.position}`)
     case 'shake': return write(effectTimes(effect.range, clock),
       effect.strength !== 0.03 && number(effect.strength))
-    case 'vhs': return write(effect.strength !== 0.5 && number(effect.strength))
-    case 'volume': return write(number(effect.amount))
+    case 'vhs': return write(effect.strength !== 0.5 && number(effect.strength),
+      effect.range && effectTimes(effect.range, clock))
+    case 'volume':
+      return write(number(effect.amount), effect.range && effectTimes(effect.range, clock))
     case 'mute':
-    case 'black-and-white': return write()
+    case 'black-and-white': return write(effect.range && effectTimes(effect.range, clock))
   }
 }
 

@@ -159,8 +159,7 @@ function Row({ place, effects, index, moveBy }: {
   const note = `${effect.id}-note`
   const what = summary(effect as never, now.media)
   // Text usually lasts as long as the cut or clip, or has times that its words would hide.
-  const range = effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow'
-    ? effect.range : undefined
+  const range = effect.type !== 'shake' && 'range' in effect ? effect.range : undefined
   const [from, to] = range ? [formatTime(range.start), formatTime(range.end)] : []
   const incomplete = problem !== null || effect.type === 'text' && !effect.words.trim()
   return (

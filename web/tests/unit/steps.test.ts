@@ -52,7 +52,8 @@ test('every field changes a value that new effects have', () => {
   for (const step of STEPS)
     for (const field of step.fields)
       // Without times, these are there all the time.
-      if (field.kind !== 'range' || !['zoom', 'slow'].includes(step.type)) expect(make(step.type)).toHaveProperty(field.key)
+      if (field.kind !== 'range' || !field.optional || step.type === 'text')
+        expect(make(step.type)).toHaveProperty(field.key)
 })
 
 const field = (type: EffectType) => stepOf(type).fields.find((one) => one.kind === 'number')!
@@ -121,24 +122,39 @@ test.each<[EffectType, EffectType, RegExp]>([
   }
 })
 
+const at = (start: number, end: number) => ({ range: { start, end } })
+function warn(first: Effect, second: Effect) {
+  const list = [first, second]
+  return orderWarning(clipWith(list), list, 1)?.text
+}
+
+test('effects that are never there together are no reason to warn', () => {
+  expect(warn(text('t', 'Hi', at(1, 2)), make('vhs', at(3, 4)))).toBeUndefined()
+  expect(warn(text('t', 'Hi', at(1, 2)), make('vhs', at(2, 4)))).toBeUndefined()
+  expect(warn(text('t', 'Hi', at(1, 2.1)), make('vhs', at(2, 4)))).toMatch(/^Old tape also changes/)
+  expect(warn(words(), make('vhs', at(3, 4)))).toMatch(/^Old tape also changes/)
+  expect(warn(make('music'), make('mute', at(3, 4)))).toMatch(/^Mute also silences/)
+  expect(warn(make('fade-out'), make('vhs', at(1, 2)))).toBe('Fade out usually comes last.')
+})
+
 test('text without words yet is no reason to warn', () => {
   const list = [text('t', '  '), make('vertical')]
   expect(orderWarning(clipWith(list), list, 1)).toBeNull()
 })
 
 test('effects of the whole clip are compared with those in its cuts', () => {
-  const warn = (type: EffectType, ...cut: Effect[]) => {
+  const warnFor = (type: EffectType, ...cut: Effect[]) => {
     const list = [make(type)]
     return orderWarning(clipWith(cut, list), list, 0)
   }
-  expect(warn('vertical', words())).toEqual(
+  expect(warnFor('vertical', words())).toEqual(
     { text: 'Vertical also shrinks or crops the text in your cuts.', fix: 'shape' })
-  expect(warn('vhs', words())).toEqual({ text: 'Old tape also changes the text in your cuts.' })
-  expect(warn('shake', words())?.text).toBe('Shake also moves the text in your cuts.')
-  expect(warn('mute', make('music'))?.text).toBe('Mute also silences the music in your cuts.')
-  expect(warn('denoise', make('music'))?.text).toBe('Reduce noise also changes the music in your cuts.')
-  expect(warn('vertical')).toBeNull()
-  expect(warn('music', make('fade-out'), words())).toBeNull()
+  expect(warnFor('vhs', words())).toEqual({ text: 'Old tape also changes the text in your cuts.' })
+  expect(warnFor('shake', words())?.text).toBe('Shake also moves the text in your cuts.')
+  expect(warnFor('mute', make('music'))?.text).toBe('Mute also silences the music in your cuts.')
+  expect(warnFor('denoise', make('music'))?.text).toBe('Reduce noise also changes the music in your cuts.')
+  expect(warnFor('vertical')).toBeNull()
+  expect(warnFor('music', make('fade-out'), words())).toBeNull()
 })
 
 test('moving vertical into the cuts takes that warning away', () => {

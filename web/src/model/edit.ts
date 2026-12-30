@@ -257,9 +257,8 @@ export function changeEffect(project: Project, place: Place, effectId: Id,
   const { effects, span, length, put } = effectsAt(project, place)
   const old = need(effects, effectId, 'effect')
   const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
-  if ((effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow')
-    && effect.range === undefined) delete effect.range
   if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
+  if (effect.type !== 'shake' && 'range' in effect && effect.range === undefined) delete effect.range
   const tidy = tidyEffect(effect)
   if (sameValues(tidy, old)) return project
   const next = replaced(effects, tidy)

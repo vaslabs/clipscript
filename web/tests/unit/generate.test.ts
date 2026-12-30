@@ -66,9 +66,15 @@ test('everything else is written', () => {
     { id: 'i', type: 'logo', mediaId: 'badge', size: 0.2, position: 'center' },
     { id: 'j', type: 'shake', range: { start: 1, end: 2 }, strength: 0.1 },
     { id: 'k', type: 'vhs', strength: 0 },
+    { id: 'l', type: 'vhs', strength: 0.5, range: { start: 1, end: 2 } },
+    { id: 'm', type: 'vhs', strength: 0.7, range: { start: 1, end: 2 } },
+    { id: 'n', type: 'black-and-white', range: { start: 1, end: 2 } },
+    { id: 'o', type: 'mute', range: { start: 1, end: 2 } },
+    { id: 'p', type: 'volume', amount: 2, range: { start: 1, end: 2 } },
   )).toEqual(['(zoom 1.25 :top-left [00:01 00:02])', '(vertical :left)', '(text "Hi" :top :none :small "#00ff00")',
     '(denoise :voice)', '(fade-out 0.5s)', '(logo "badge.png" 0.2 :center)',
-    '(shake [00:01 00:02] 0.1)', '(vhs 0)'])
+    '(shake [00:01 00:02] 0.1)', '(vhs 0)', '(vhs [00:01 00:02])', '(vhs 0.7 [00:01 00:02])',
+    '(black-and-white [00:01 00:02])', '(mute [00:01 00:02])', '(volume 2 [00:01 00:02])'])
 })
 
 test('numbers have no exponents', () => {

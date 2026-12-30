@@ -61,8 +61,12 @@ function momentIn(place: Place): { at: number; moved: boolean } {
 /** These change nothing that can be seen. */
 const SOUND = new Set<EffectType>(['denoise', 'volume', 'mute', 'music'])
 
-/** These last from this moment to the end of a cut. */
-const LASTING = new Set<EffectType>(['zoom', 'slow'])
+/**
+ * These last from this moment to the end of a cut. On the whole clip, the first of its kind is
+ * for all of it.
+ */
+const LASTING = new Set<EffectType>(['zoom', 'slow', 'black-and-white', 'vhs', 'mute', 'volume'])
+const timesOf = (effect: Effect) => 'range' in effect ? effect.range : undefined
 
 /** `fromNow`: text starts at this moment. Otherwise it lasts as long as the clip. */
 export function add(type: EffectType, place = chosenPlace(), file?: Media,
@@ -71,11 +75,15 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
   leaveCut()
   const { name, once } = stepOf(type)
   const effects = effectsIn(clip.value!, place)
-  const timed = type === 'shake' || LASTING.has(type) || type === 'text' && fromNow
+  const kin = effects.filter((one) => one.type === type)
+  const timed = type === 'shake' || type === 'text' && fromNow
+    || LASTING.has(type) && (place.partId !== undefined || kin.some(timesOf))
   const { at, moved } = momentIn(place)
   // Several of these can follow each other.
-  const there = once && effects.find((one) => one.type === type
-    && !(LASTING.has(type) && 'range' in one && one.range && (at < one.range.start || at >= one.range.end)))
+  const there = once && kin.find((one) => {
+    const range = timesOf(one)
+    return !range || at >= range.start && at < range.end
+  })
   if (there) {
     batch(() => {
       selected.value = place.partId ?? WHOLE
@@ -101,8 +109,9 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
     if (type === 'text') typeInto.value = id
     const where = place.partId ? 'cut' : 'clip'
     const added = effectsIn(clip.value!, place).find((one) => one.id === id)
-    sayChanged(LASTING.has(type) ? added && 'range' in added && added.range
-      ? `${name} added from ${formatTime(added.range.start)} to ${formatTime(added.range.end)}.`
+    const range = added && timesOf(added)
+    sayChanged(LASTING.has(type) ? range
+      ? `${name} added from ${formatTime(range.start)} to ${formatTime(range.end)}.`
       : `${name} added to the whole ${where}.`
       : timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
       before, place.partId)
@@ -285,7 +294,7 @@ export function set(place: Place, id: Id, key: string, value: unknown): string |
   return problem
 }
 
-/** A part of the time, from this moment on, instead of all of it. Zoom and slow motion then last to the end. */
+/** A part of the time, from this moment on, instead of all of it. All but text then last to the end. */
 export function giveTimes(place: Place, id: Id): string | null {
   const { at } = momentIn(place)
   const context = effectContext(project.value!, place, { at })

@@ -47,14 +47,14 @@ export type Effect = { id: Id } & (
   | { type: 'text'; words: string; range?: Range; position: Position
       animation: Animation; size: TextSize; color: string }
   | { type: 'music'; mediaId: Id; volume: number }
-  | { type: 'mute' }
+  | { type: 'mute'; range?: Range }
   | { type: 'denoise'; mode: DenoiseMode }
   | { type: 'fade-out'; length: number }
-  | { type: 'black-and-white' }
+  | { type: 'black-and-white'; range?: Range }
   | { type: 'logo'; mediaId: Id; size: number; position: Position }
   | { type: 'shake'; range: Range; strength: number }
-  | { type: 'vhs'; strength: number }
-  | { type: 'volume'; amount: number })
+  | { type: 'vhs'; strength: number; range?: Range }
+  | { type: 'volume'; amount: number; range?: Range })
 export type EffectType = Effect['type']
 
 export const POSITIONS: readonly Position[] = ['center', 'top', 'bottom', 'left', 'right',
@@ -165,21 +165,21 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
       position: 'bottom', animation: 'pop', size: 'default', color: '#ffffff',
     }
     case 'music': return { id, type, mediaId: file('Choose a music file first.'), volume: 0.5 }
-    case 'mute': return { id, type }
+    case 'mute': return { id, type, ...fromNow() }
     case 'denoise': return { id, type, mode: 'gentle' }
     case 'fade-out': {
       const length = floorToMillisecond(context.length ?? span.end - span.start)
       return { id, type, length: length > 0 ? Math.min(1, length) : 1 }
     }
-    case 'black-and-white': return { id, type }
+    case 'black-and-white': return { id, type, ...fromNow() }
     case 'logo': return {
       id, type, mediaId: file('Choose a picture first.'), size: 0.15, position: 'top-right',
     }
     case 'shake': return {
       id, type, range: lasting(at ?? span.start, SHAKE_SECONDS), strength: 0.03,
     }
-    case 'vhs': return { id, type, strength: 0.5 }
-    case 'volume': return { id, type, amount: 2 }
+    case 'vhs': return { id, type, strength: 0.5, ...fromNow() }
+    case 'volume': return { id, type, amount: 2, ...fromNow() }
   }
 }
 
@@ -316,8 +316,12 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
       return between(effect.size, 0.01, 1, 'The size of a logo')
     case 'shake':
       return rangeProblem(effect.range, span) ?? between(effect.strength, 0.005, 0.1, 'Shake')
-    case 'vhs': return between(effect.strength, 0, 1, 'VHS')
-    case 'volume': return between(effect.amount, 0, 10, 'Volume')
+    case 'vhs':
+      return effect.range && rangeProblem(effect.range, span) || between(effect.strength, 0, 1, 'VHS')
+    case 'volume':
+      return effect.range && rangeProblem(effect.range, span) || between(effect.amount, 0, 10, 'Volume')
+    case 'mute':
+    case 'black-and-white': return effect.range ? rangeProblem(effect.range, span) : null
     default: return null
   }
 }
@@ -445,20 +449,16 @@ function readEffect(value: unknown, read: Reader): Effect {
   const from = read.fields(value)
   const id = read.id(from)
   const type = from.type as EffectType
+  const when = () => from.range === undefined ? {} : { range: read.range(from.range) }
   switch (type) {
-    case 'slow': return {
-      id, type, factor: read.number(from, 'factor'),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
-    }
+    case 'slow': return { id, type, factor: read.number(from, 'factor'), ...when() }
     case 'zoom': return {
       id, type, amount: read.number(from, 'amount'),
-      position: read.choice(from, 'position', POSITIONS),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+      position: read.choice(from, 'position', POSITIONS), ...when(),
     }
     case 'vertical': return { id, type, fit: read.choice(from, 'fit', ['blur', ...POSITIONS]) }
     case 'text': return {
-      id, type, words: read.text(from, 'words'),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+      id, type, words: read.text(from, 'words'), ...when(),
       position: read.choice(from, 'position', POSITIONS),
       animation: read.choice(from, 'animation', ANIMATIONS),
       size: read.choice(from, 'size', TEXT_SIZES), color: read.text(from, 'color'),
@@ -466,10 +466,10 @@ function readEffect(value: unknown, read: Reader): Effect {
     case 'music': return {
       id, type, mediaId: read.id(from, 'mediaId'), volume: read.number(from, 'volume'),
     }
-    case 'mute': return { id, type }
+    case 'mute': return { id, type, ...when() }
     case 'denoise': return { id, type, mode: read.choice(from, 'mode', DENOISE_MODES) }
     case 'fade-out': return { id, type, length: read.number(from, 'length') }
-    case 'black-and-white': return { id, type }
+    case 'black-and-white': return { id, type, ...when() }
     case 'logo': return {
       id, type, mediaId: read.id(from, 'mediaId'), size: read.number(from, 'size'),
       position: read.choice(from, 'position', POSITIONS),
@@ -477,8 +477,8 @@ function readEffect(value: unknown, read: Reader): Effect {
     case 'shake': return {
       id, type, range: read.range(from.range), strength: read.number(from, 'strength'),
     }
-    case 'vhs': return { id, type, strength: read.number(from, 'strength') }
-    case 'volume': return { id, type, amount: read.number(from, 'amount') }
+    case 'vhs': return { id, type, strength: read.number(from, 'strength'), ...when() }
+    case 'volume': return { id, type, amount: read.number(from, 'amount'), ...when() }
     default: return read.fail('The effect is unknown.')
   }
 }
