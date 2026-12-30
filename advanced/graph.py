@@ -71,6 +71,25 @@ def _share(video, when, at_edges=0.5):
     return f"clip({at_edges}+min(t-{start:.6f},{end:.6f}-t)/{RAMP},0,1)"
 
 
+def _frame_count(video):
+    """How many frames the steps here make, or None if that is up to the recording."""
+    made_by = video.made_by
+    if isinstance(made_by, Source):
+        return None
+    if isinstance(made_by, Join):
+        return sum(frame_counts([part.length for part in made_by.videos], video.fps))
+    if isinstance(made_by, Slow):
+        return frame_at(video.length, video.fps)
+    count = _frame_count(made_by.video)
+    if count is None or not isinstance(made_by, Trim):
+        return count
+    # Half a frame early, as in _trim.
+    half = 1 / video.fps / 2
+    first, end = (max(0, frame_at(time - half, video.fps))
+                  for time in (made_by.start, made_by.start + made_by.length))
+    return min(count, end) - first
+
+
 class Graph:
     def __init__(self):
         self.inputs = []
@@ -322,7 +341,11 @@ class Graph:
             "-thread_queue_size", "2", "-f", "rawvideo", "-pix_fmt", "rgba",
             "-r", str(video.fps), "-s", f"{video.width}x{video.height}", "-i", layer)
         moved = self.add([f"{index}:v"], frame_timing(video.fps, layer.first))
-        return self.add([picture, moved], OVERLAY), sound
+        # A caption is counted in whole frames, so it may last one longer than joined
+        # videos, and the overlay would then hold their last picture.
+        count = _frame_count(text.video)
+        end = f",trim=end_frame={count}" if count else ""
+        return self.add([picture, moved], OVERLAY + end), sound
 
     def _join(self, video, join):
         shape = (video.width, video.height, video.fps)
