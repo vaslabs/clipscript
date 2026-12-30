@@ -1,18 +1,20 @@
 """The look of a home video tape: smeared color, soft lines, grain, a torn bottom edge."""
-from advanced.extension import Video, extension, filtered
+from advanced.extension import Range, Video, extension, filtered
 
 
 @extension(
-    usage="(vhs video 0.5), where the strength may be left out",
+    usage="(vhs video 0.5 [01:10 01:12]), where the strength and the time may be left out",
     about="Makes the picture look like an old video tape. The strength goes from 0 to 1, "
-          "and is 0.5 if left out. Use it before text to keep the text sharp.",
+          "and is 0.5 if left out. Without a time it is for the whole video. Use it "
+          "before text to keep the text sharp.",
     example="(-> rec (cut [00:01 00:03]) (vhs 0.7))",
     uses=[])
 def vhs(call):
-    video, given = call.take(Video, float, optional=1)
-    strength = 0.5 if given is None else given
+    video, given, time = call.take(Video, options=(float, Range))
+    strength = given.value if given else 0.5
+    when = time and call.during(video, time)
     if not 0 <= strength <= 1:
-        raise call.error("the strength must be between 0 and 1", call.args[1])
+        raise call.error("the strength must be between 0 and 1", given)
     unit = min(video.width, video.height) / 360  # so that it looks the same at every size
     lag = max(1, round((1 + 5 * strength) * unit))
     line = max(3, round(3 * unit))
@@ -36,4 +38,4 @@ def vhs(call):
         return graph.add([whole, torn],
                          f"overlay=x='{tear:.1f}*(0.5+0.5*random(0))':y=H-h:format=yuv444")
 
-    return filtered(video, picture=picture, steady=True)
+    return filtered(video, picture=picture, steady=True, when=when)

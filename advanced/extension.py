@@ -44,7 +44,7 @@ def extension(*, usage="", about="", example="", uses=None):
     return mark
 
 
-def filtered(video, picture=None, sound=None, steady=False):
+def filtered(video, picture=None, sound=None, steady=False, when=None):
     """The video with ffmpeg filters applied to its picture, its sound or both.
 
     Each is a filter such as "hue=s=0", or a function (graph, label, video) that
@@ -55,8 +55,11 @@ def filtered(video, picture=None, sound=None, steady=False):
     as no moment is special. A later cut then reads
     only what it needs of the recording. Leave it out for anything that depends on
     time, such as a fade.
+
+    `when` is a Range on the clock, from call.during, for a part of the time only. The
+    filter still gets every frame, but the sound it gets is silent outside of this time.
     """
-    return videos.filtered(video, Filtered(video, picture, sound, steady))
+    return videos.filtered(video, Filtered(video, picture, sound, steady, when))
 
 
 def personal_folder():

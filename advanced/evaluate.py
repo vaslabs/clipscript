@@ -100,6 +100,13 @@ class Call:
         """(vertical, horizontal) for an option such as :top-left."""
         return _position(arg)
 
+    def during(self, video, arg):
+        """The range of an argument, checked against the video's clock."""
+        try:
+            return videos.inside(video, arg.value)
+        except ScriptError as error:
+            raise self.error(str(error), arg) from None
+
     def _take_options(self, first, types):
         """At most one of each type, in any order, with where each one is."""
         found = [None] * len(types)
@@ -246,11 +253,12 @@ def _vertical(call):
     return videos.vertical(video, options[fit.value])
 
 
-@step("mute", "(mute video)",
-      "Removes the sound so far. Use it before music to replace the original sound.")
+@step("mute", "(mute video [01:10 01:12]), where the time may be left out",
+      "Removes the sound so far. Use it before music to replace the original sound. "
+      "Without a time it is for the whole video.")
 def _mute(call):
-    (video,) = call.take(Video)
-    return videos.mute(video)
+    video, when = call.take(Video, Range, optional=1)
+    return videos.mute(video, when and call.during(video, call.args[1]))
 
 
 @step("denoise", "(denoise video :strong), where :strong may be :voice or left out",

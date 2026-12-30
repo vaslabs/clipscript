@@ -74,6 +74,7 @@ class Filtered:
     picture: object
     sound: object
     steady: bool
+    when: Range | None = None  # on the clock; None is all of it
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,7 @@ class Text:
 @dataclass(frozen=True)
 class Mute:
     video: "Video"
+    when: Range | None = None  # on the clock; None is all of it
 
 
 @dataclass(frozen=True)
@@ -169,7 +171,9 @@ def cut(video, wanted):
         when = _left(before.when, span)
         return rest if before.when and not when else slow(rest, before.factor, when)
     if isinstance(video.made_by, Mute):
-        return mute(cut(video.made_by.video, span))
+        before, rest = video.made_by, cut(video.made_by.video, span)
+        when = _left(before.when, span)
+        return rest if before.when and not when else mute(rest, when)
     if isinstance(video.made_by, Denoise):
         return denoise(cut(video.made_by.video, span), video.made_by.mode)
     if isinstance(video.made_by, Zoom):
@@ -181,8 +185,11 @@ def cut(video, wanted):
     if isinstance(video.made_by, Vertical):
         return vertical(cut(video.made_by.video, span), video.made_by.fit)
     if isinstance(video.made_by, Filtered) and video.made_by.steady:
-        before = cut(video.made_by.video, span)
-        return filtered(before, replace(video.made_by, video=before))
+        before, rest = video.made_by, cut(video.made_by.video, span)
+        when = _left(before.when, span)
+        if before.when and not when:
+            return rest
+        return filtered(rest, replace(before, video=rest, when=when))
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
@@ -234,8 +241,11 @@ def zoom(video, amount, position=("center", "center"), when=None):
     return replace(video, made_by=Zoom(video, amount, position, when))
 
 
-def mute(video):
-    return replace(video, has_audio=False, made_by=Mute(video))
+def mute(video, when=None):
+    if when and not video.has_audio:
+        return video
+    return replace(video, has_audio=video.has_audio and when is not None,
+                   made_by=Mute(video, when))
 
 
 def denoise(video, mode="gentle"):

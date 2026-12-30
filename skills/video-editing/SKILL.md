@@ -76,7 +76,8 @@ when the answer changes the whole video.
 ```
 
 - **Times** are the recording's until `join`; after it they start from 00:00. After
-  `slow`, a time still means the same moment of the recording.
+  `slow`, a time still means the same moment of the recording. Most effects take one, so
+  a cut needn't be split to change a part of it: `(mute [04:05 04:06])`.
 - **Order matters.** `vertical` and `zoom` before `text`, or the text is cropped or
   enlarged. `denoise` and `mute` before `music`. `fade-out` last.
 - **For Reels, TikTok and Shorts** use `vertical`. Choose the side the action is on,

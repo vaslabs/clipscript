@@ -10,9 +10,10 @@ Read `TOOL/extensions/black_and_white.py` (one filter) or `TOOL/extensions/logo.
 (options, a file and a second picture), and the comments in
 `TOOL/advanced/extension.py`. An optional number is
 `video, amount = call.take(Video, float, optional=1)`, which is `None` when left out.
-A generated picture or noise is `graph.add([], "color=...")`. For an effect during a time range, take a `Range` and use
-`span = videos.inside(video, wanted)`, which raises `ScriptError` if it is outside;
-`video.position(span.start)` is then the second at which it is seen, also after `slow`.
+A generated picture or noise is `graph.add([], "color=...")`. For an effect that may be for a part of the time, take a
+`Range` and give `filtered` the `when` that `call.during` returns, as `volume.py` does; the
+filter itself needn't know. If it moves during its time, as in `shake.py`,
+`video.position(when.start)` is the second at which it starts, also after `slow`.
 Filters that count frames need `fps={video.fps}` before them; some count from 1. Scale sizes with
 `min(video.width, video.height)`. Then write
 `PERSONAL/old_film.py` for the step `old-film`. It works as soon as it is there.

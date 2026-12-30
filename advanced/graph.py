@@ -14,6 +14,9 @@ from pipeline.timeline import ScriptError
 
 VOICE_MODEL = (Path(__file__).resolve().parent.parent
                / "assets/models/leavened-quisling.rnnn")
+# Sound that changes for a part of the time does so over this many seconds before and
+# after it, as a jump would click. The editor does the same, in web/src/render/sound.ts.
+RAMP = 0.001
 
 
 def filter_value(text):
@@ -57,6 +60,12 @@ def _layout(video):
 DENOISERS = {"gentle": ("afftdn=nr=12:nf=-35", 0.025),
              "strong": ("afftdn=nr=24:nf=-25", 0.025),
              "voice": (f"arnndn=m={filter_value(VOICE_MODEL)}", 0.01)}
+
+
+def _share(video, when):
+    """How much of a change is heard at `t`: 1 during this time, and 0 from RAMP away."""
+    start, end = (video.position(time) for time in (when.start, when.end))
+    return f"clip(1+min(t-{start:.6f},{end:.6f}-t)/{RAMP},0,1)"
 
 
 class Graph:
@@ -181,13 +190,26 @@ class Graph:
                   f"scale={video.width}:{video.height},setsar=1")
         if not zoom.when:
             return self.add([picture], bigger), sound
+        return self._picture_during(zoom.when, picture, video,
+                                    lambda part: self.add([part], bigger)), sound
+
+    def _picture_during(self, when, picture, video, change):
+        """The picture, changed only during this time. `change` gets and returns a label."""
         first, last = (round(video.position(time) * video.fps)
-                       for time in (zoom.when.start, zoom.when.end))
+                       for time in (when.start, when.end))
         # Evenly timed first, because the frames are counted.
         whole, part = self.add([picture], f"fps={video.fps},setsar=1,split", outputs=2)
-        part = self.add([part], bigger)
-        return self.add([whole, part], "overlay=enable="
-                                       f"'between(n,{first},{max(first, last - 1)})'"), sound
+        return self.add([whole, change(part)], "overlay=enable="
+                                               f"'between(n,{first},{max(first, last - 1)})'")
+
+    def _sound_during(self, when, sound, video, change):
+        """The same for sound. What is before and after can't influence the change."""
+        share = _share(video, when)
+        whole, part = self.add([sound], "asplit", outputs=2)
+        part = self.add([part], f"aeval='val(ch)*gt({share},0)':c=same")
+        part = self.add([change(part)], f"aeval='val(ch)*{share}':c=same")
+        whole = self.add([whole], f"aeval='val(ch)*(1-{share})':c=same")
+        return self.add([whole, part], "amix=inputs=2:normalize=0")
 
     def _vertical(self, video, vertical):
         before = vertical.video
@@ -211,21 +233,37 @@ class Graph:
         return self.add([back, front], "overlay=(W-w)/2:(H-h)/2"), sound
 
     def _filtered(self, video, filtered):
-        labels = []
-        for label, how in zip(self.visit(filtered.video), (filtered.picture, filtered.sound)):
-            if label and callable(how):
-                try:
-                    label = how(self, label, filtered.video)
-                except Exception as error:
-                    name = how.__module__.removeprefix("clipscript_extension_")
-                    raise ScriptError(f"the extension {name} failed: {error}") from None
-            elif label and how:
-                label = self.add([label], how)
-            labels.append(label)
-        return tuple(labels)
+        when = filtered.when
+
+        def change_picture(part):
+            # Without this scale, which changes nothing, a filter that wants another
+            # color format would have the frames outside of its time converted too.
+            return change(self.add([part], "scale"), filtered.picture)
+
+        def change(label, how):
+            if not callable(how):
+                return self.add([label], how)
+            try:
+                return how(self, label, filtered.video)
+            except Exception as error:
+                name = how.__module__.removeprefix("clipscript_extension_")
+                raise ScriptError(f"the extension {name} failed: {error}") from None
+
+        picture, sound = self.visit(filtered.video)
+        if filtered.picture:
+            picture = (self._picture_during(when, picture, video, change_picture) if when
+                       else change(picture, filtered.picture))
+        if filtered.sound and sound:
+            sound = (self._sound_during(when, sound, video,
+                                        lambda part: change(part, filtered.sound)) if when
+                     else change(sound, filtered.sound))
+        return picture, sound
 
     def _mute(self, video, mute):
         picture, sound = self.visit(mute.video)
+        if sound and mute.when:
+            quiet = f"aeval='val(ch)*(1-{_share(video, mute.when)})':c=same"
+            return picture, self.add([sound], quiet)
         if sound:
             # ffmpeg refuses filter results that nothing uses.
             self._filters.append(f"[{sound}]anullsink")

@@ -143,6 +143,7 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(vertical)` | 9:16 for Reels, filling the screen; `(vertical :left)` keeps the left side, `(vertical :blur)` the whole picture on a blurred background |
 | `(denoise)` | removes hiss and hum; `(denoise :strong)` removes more, but also quiet details; `(denoise :voice)` keeps only voices |
 | `(mute)` | removes the sound so far; put it before `music` to replace the game sound |
+| `(mute [00:03 00:05])` | the same, only during this time |
 | `(music "file" 0.5)` | adds music under the game sound; volume `0` to `1` |
 | `(fade-out 1s)` | ends in black and silence |
 
@@ -178,7 +179,8 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 
 - Each one says what it does, gives an example, and lists the source and licence of anything it uses. Without that, it won't run.
 - `./steps.sh` lists them with the built-in steps.
-- `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud.
+- `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud. `vhs` makes the picture look like an old video tape.
+- `black-and-white`, `vhs` and `volume` can be for a part of the time, like `zoom`: `(volume 2 [04:03 04:05])`.
 - To try one out, or keep it to yourself, put it in `~/.config/clipscript/extensions/`. Python packages it needs go in a `requirements.txt` there.
 
 ### Helpers
