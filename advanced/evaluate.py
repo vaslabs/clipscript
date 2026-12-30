@@ -204,13 +204,22 @@ def _slow(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
-@step("zoom", "(zoom video 2 :center), where the position may be left out",
-      "Makes the picture bigger, from 1 to 10 times, towards a position.")
+@step("zoom", "(zoom video 2 :center [01:10 01:12]), where the position and the time may "
+              "be left out",
+      "Makes the picture bigger, from 1 to 10 times, towards a position. Without a time "
+      "it is for the whole video.")
 def _zoom(call):
-    video, amount, position = call.take(Video, float, Keyword, optional=1)
-    towards = {} if position is None else {"position": _position(call.args[2])}
+    video, amount, position, when = call.take(Video, float, options=(Keyword, Range))
+    settings = {}
+    if position:
+        settings["position"] = _position(position)
+    if when:
+        try:
+            settings["when"] = videos.inside(video, when.value)
+        except ScriptError as error:
+            raise LangError(str(error), when.pos) from None
     try:
-        return videos.zoom(video, amount, **towards)
+        return videos.zoom(video, amount, **settings)
     except ScriptError as error:
         raise LangError(str(error), call.args[1].pos) from None
 

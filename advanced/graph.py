@@ -150,8 +150,17 @@ class Graph:
     def _zoom(self, video, zoom):
         picture, sound = self.visit(zoom.video)
         size = video.width / zoom.amount, video.height / zoom.amount
-        return self.add([picture], f"{_crop(video, size, zoom.position)},"
-                                   f"scale={video.width}:{video.height},setsar=1"), sound
+        bigger = (f"{_crop(video, size, zoom.position)},"
+                  f"scale={video.width}:{video.height},setsar=1")
+        if not zoom.when:
+            return self.add([picture], bigger), sound
+        first, last = (round(video.position(time) * video.fps)
+                       for time in (zoom.when.start, zoom.when.end))
+        # Evenly timed first, because the frames are counted.
+        whole, part = self.add([picture], f"fps={video.fps},setsar=1,split", outputs=2)
+        part = self.add([part], bigger)
+        return self.add([whole, part], "overlay=enable="
+                                       f"'between(n,{first},{max(first, last - 1)})'"), sound
 
     def _vertical(self, video, vertical):
         before = vertical.video

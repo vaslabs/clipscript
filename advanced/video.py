@@ -18,6 +18,15 @@ DENOISE_MODES = ("gentle", "strong", "voice")
 
 
 @dataclass(frozen=True)
+class Range:
+    start: float
+    end: float
+
+    def __str__(self):
+        return f"{show_time(self.start)}-{show_time(self.end)}"
+
+
+@dataclass(frozen=True)
 class Source:
     path: Path
     start: float
@@ -48,6 +57,7 @@ class Zoom:
     video: "Video"
     amount: float
     position: tuple[str, str]
+    when: Range | None = None  # on the clock; None is all of it
 
 
 @dataclass(frozen=True)
@@ -115,15 +125,6 @@ class Video:
         return (time - self.start) * self.length / (self.end - self.start)
 
 
-@dataclass(frozen=True)
-class Range:
-    start: float
-    end: float
-
-    def __str__(self):
-        return f"{show_time(self.start)}-{show_time(self.end)}"
-
-
 def inside(video, wanted):
     """The range, checked against the video's clock."""
     if (wanted.start < video.start or wanted.start >= video.end
@@ -156,8 +157,13 @@ def cut(video, wanted):
     if isinstance(video.made_by, Denoise):
         return denoise(cut(video.made_by.video, span), video.made_by.mode)
     if isinstance(video.made_by, Zoom):
-        before = video.made_by
-        return zoom(cut(before.video, span), before.amount, before.position)
+        before, rest = video.made_by, cut(video.made_by.video, span)
+        when = before.when
+        if when:
+            when = Range(max(when.start, span.start), min(when.end, span.end))
+            if when.start >= when.end:
+                return rest
+        return zoom(rest, before.amount, before.position, when)
     if isinstance(video.made_by, Vertical):
         return vertical(cut(video.made_by.video, span), video.made_by.fit)
     if isinstance(video.made_by, Filtered) and video.made_by.steady:
@@ -191,11 +197,11 @@ def slow(video, factor):
                    made_by=Slow(video, factor))
 
 
-def zoom(video, amount, position=("center", "center")):
+def zoom(video, amount, position=("center", "center"), when=None):
     if not 1 <= amount <= CLOSEST:
         raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
                           "2 makes everything twice as big")
-    return replace(video, made_by=Zoom(video, amount, position))
+    return replace(video, made_by=Zoom(video, amount, position, when))
 
 
 def mute(video):

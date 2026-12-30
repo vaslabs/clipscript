@@ -55,7 +55,10 @@ class MotionSteps(unittest.TestCase):
                 ("(zoom rec 0.5)", "between 1 and 10.*twice", 11),
                 ("(zoom rec 2 :bounce)", "unknown position :bounce.*:top-left", 13),
                 ("(zoom rec 2 :botom)", "did you mean :bottom", 13),
-                ("(zoom rec 2 :top 3)", "used like", 1)):
+                ("(zoom rec 2 :top 3)", "used like", 18),
+                ("(zoom rec 2 :top :left)", "already an option", 18),
+                ("(zoom rec 2 [00:01 00:01])", "", 13),
+                ("(-> rec (cut [00:02 00:03]) (zoom 2 [00:01 00:02]))", "00:01-00:02.*00:02-00:03", 37)):
             with self.subTest(script):
                 with self.assertRaisesRegex(LangError, message) as caught:
                     self.evaluate(script)
@@ -104,6 +107,36 @@ class MotionVideo(unittest.TestCase):
                 pixels = self.made(f"(-> rec (cut [00:00 00:01]) {steps})")
                 self.assertEqual([p[1] > 5 for p in pixels],
                                  [False] * 30 + [True] * 18 + [False] * 12)
+
+    def test_zoom_for_a_part_of_the_time(self):
+        """Only its frames change, whichever way round the options are."""
+        # Zooming towards the center puts the white corner out of sight.
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=red:s=320x180:r=30:d=4,drawbox=w=40:h=40:c=white:t=fill",
+                        str(self.dir / "rec.mkv")], check=True)
+        rec = "(-> rec (cut [00:01 00:03])"
+        plain = self.corners(f"{rec})")
+        zoomed = self.corners(f"{rec} (zoom 2 :center))")
+        self.assertEqual((set(plain), set(zoomed)), ({True}, {False}))
+        for options in (":center [00:01.5 00:02.5]", "[00:01.5 00:02.5]"):
+            for before, after, frames in (
+                    ("", "", [15, 45]),
+                    ("(slow 0.5)", "", [30, 90]),
+                    ("", "(slow 0.5)", [30, 90]),
+                    ("", "(cut [00:01.7 00:02.7])", [0, 24]),
+                    ("", "(cut [00:02.5 00:03])", [0, 0])):
+                with self.subTest(options=options, before=before, after=after):
+                    shown = self.corners(f"{rec} {before} (zoom 2 {options}) {after})")
+                    self.assertEqual([n for n, corner in enumerate(shown) if not corner],
+                                     list(range(*frames)))
+
+    def corners(self, script):
+        """For each frame, whether the white corner of the picture is in sight."""
+        self.made(script)
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(self.final), "-vf", "crop=10:10:0:0,scale=1:1",
+             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
+        return [min(raw[i:i + 3]) > 200 for i in range(0, len(raw), 3)]
 
     def test_zoom_towards_every_position(self):
         colours = {}
