@@ -3,7 +3,8 @@ import argparse
 import sys
 
 from pipeline.join import exact_picture, exact_sound, frame_counts, join_filters
-from pipeline.media import check_output, encode, file_url, probe
+from pipeline.media import check_output, encode, probe
+from pipeline.recording import open_piece
 from pipeline.timeline import ScriptError, check_within, format_time, parse_cuts
 
 
@@ -11,16 +12,15 @@ def cut_and_join(source, cuts, info):
     """Returns ffmpeg inputs, and a filter graph that joins them as [v] and [a]."""
     # Opening the source once per cut lets ffmpeg jump straight to each one
     # instead of decoding a long recording from the beginning.
-    inputs = []
-    for cut in cuts:
-        inputs += ["-ss", f"{cut.start:.6f}", "-t", f"{cut.end - cut.start:.6f}",
-                   "-i", file_url(source)]
+    pieces = [open_piece(source, info, cut.start, cut.end - cut.start) for cut in cuts]
+    inputs = [arg for piece in pieces for arg in piece.args]
     counts = frame_counts([cut.end - cut.start for cut in cuts], info.fps)
     filters = []
     for kind, exact, join in zip("va" if info.has_audio else "v",
-                                 (exact_picture, exact_sound), join_filters(len(cuts))):
-        filters += [f"[{i}:{kind}:0]{exact(count, info.fps)}[{kind}{i}]"
-                    for i, count in enumerate(counts)]
+                                 (exact_picture, exact_sound), join_filters(len(cuts), info.fps)):
+        for i, (piece, count) in enumerate(zip(pieces, counts)):
+            start = piece.pictures_from(i) if kind == "v" else piece.sound_from(i, info)
+            filters.append(f"{start}{exact(count, info.fps)}[{kind}{i}]")
         pads = "".join(f"[{kind}{i}]" for i in range(len(cuts)))
         filters.append(f"{pads}{join}[{kind}]")
     return inputs, ";".join(filters)

@@ -1,24 +1,19 @@
 """Adds timed captions to a staged video."""
 import argparse
-import math
 import sys
 
 from PIL import Image
 
 from pipeline.animate import state
+from pipeline.join import frame_at
 from pipeline.media import check_output, encode, file_url, probe
+from pipeline.recording import open_piece
 from pipeline.render import layout
 from pipeline.timeline import ScriptError, check_within, parse_captions
 
 # Holds the last caption frame. Dropping it instead ("pass") loses the caption
 # on the final frame of the video.
 OVERLAY = "overlay=eof_action=repeat"
-
-
-def frame_at(seconds, fps):
-    """The first frame at or after a time."""
-    # Rounded first, so 14.9999999 and 15.0000001 both mean frame 15.
-    return math.ceil(round(float(seconds * fps), 3))
 
 
 def frame_timing(fps, first=0):
@@ -99,8 +94,10 @@ def add_captions(source, captions_path, output):
     info = probe(source)
     check_within(captions, info.duration, captions_path)
     placed = place(captions, info, captions_path)
+    piece = open_piece(source, info, 0, info.duration)
     encode(["-i", file_url(source), *frames_input(info),
-            "-filter_complex", f"[1:v]{frame_timing(info.fps)}[text];[0:v:0][text]{OVERLAY}[v]",
+            "-filter_complex", f"[1:v]{frame_timing(info.fps)}[text];"
+                               f"{piece.pictures_from(0)}null[video];[video][text]{OVERLAY}[v]",
             "-map", "[v]", "-map", "0:a:0?"],
            output, caption_frames(placed, info))
     return len(captions)
