@@ -45,7 +45,7 @@ test('a very large recording stays out of memory', async ({ page }) => {
     .toSorted((a, b) => a - b)
   const numberAt = (time: number) => times.findLastIndex((from) => from <= time) % repeated
 
-  await page.goto('./')
+  await page.goto('./proof.html')
   const before = memory()
   let most = 0
   const watch = setInterval(() => (most = Math.max(most, memory())), 200)
@@ -69,8 +69,12 @@ test('a very large recording stays out of memory', async ({ page }) => {
   // Chrome caches pictures drawn on a canvas, up to about 500 MB, so checking the frames
   // is kept apart from measuring the jumps.
   const wrong: string[] = []
-  for (let i = 9; i < 200; i += 10) {
+  let checked = 0
+  for (let i = 4; i < 200; i += 5) {
     const frame = frameFor(i)
+    // The gaps can put a moment exactly between two frames, and then either is right.
+    if (times.some((from) => Math.abs(from - (frame + 0.5) / 60) < 0.0015)) continue
+    checked++
     await seek(page, (frame + 0.5) / 60)
     const shown = await numberIn(page, 'video')
     await page.getByLabel('Frame').fill(String(frame))
@@ -90,6 +94,7 @@ test('a very large recording stays out of memory', async ({ page }) => {
       `${Math.round(most)} MB at most when frames were also drawn`,
   )
   expect(wrong).toEqual([])
+  expect(checked).toBeGreaterThan(12)
   expect(seeking).toBeGreaterThan(before)
   expect(seeking).toBeLessThan(1024)
 })
