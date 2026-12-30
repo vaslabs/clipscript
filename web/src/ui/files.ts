@@ -1,4 +1,7 @@
-/** Choosing files. Chrome can remember where they are; elsewhere people choose them again. */
+/**
+ * Choosing files. Chrome can remember where they are; elsewhere people choose them again. The
+ * browser's window for saving isn't used: it empties an existing file before we hear of it.
+ */
 
 export type Chosen = { file: File; handle?: FileSystemFileHandle }
 
@@ -14,12 +17,11 @@ type Pickers = {
 const pickers = globalThis as unknown as Pickers
 
 const VIDEOS = ['.mkv', '.mp4', '.mov', '.webm', '.m4v']
-const ZIP: PickerType = { description: 'Clipscript project', accept: { 'application/zip': ['.zip'] } }
 const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac']
 const PICTURES = ['.png', '.jpg', '.jpeg', '.webp']
 type Kind = 'video' | 'zip' | 'music' | 'image'
 const TYPES: Record<Kind, PickerType> = {
-  zip: ZIP,
+  zip: { description: 'Clipscript project', accept: { 'application/zip': ['.zip'] } },
   video: { description: 'Recordings', accept: { 'video/*': VIDEOS } },
   music: { description: 'Music', accept: { 'audio/*': SOUNDS } },
   image: { description: 'Pictures', accept: { 'image/*': PICTURES } },
@@ -102,11 +104,14 @@ export async function canRead(file: Blob): Promise<boolean> {
   } catch { return false }
 }
 
-/** Not with Chrome's own save window: it empties an existing file as soon as that is chosen. */
+/**
+ * Not with Chrome's own save window: it empties an existing file as soon as that is chosen. The
+ * address stays for a while, because the browser may ask before it begins.
+ */
 export function download(blob: Blob, name: string): void {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
   link.download = name
   link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+  setTimeout(() => URL.revokeObjectURL(link.href), 10 * 60_000)
 }

@@ -47,6 +47,9 @@ let offset = 0
 /** False if the recording has sound that only the command line can hear. */
 export const audible = signal(true)
 
+/** True if the recording is HDR. */
+export const hdr = signal(false)
+
 export type Facts = {
   duration: number; width: number; height: number; fps: [number, number]; hasAudio: boolean
   timescale: number
@@ -132,6 +135,7 @@ export async function load(file: Blob): Promise<Facts> {
   const { width, height, hasAudio } = facts
   offset = opened.playerOffset
   audible.value = !hasAudio || opened.canPlaySound
+  hdr.value = opened.isHdr
   reader.value = opened
   source = file
   shape.value = { width, height, rate: facts.fps }

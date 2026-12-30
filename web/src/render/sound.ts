@@ -5,7 +5,7 @@
  * it for what it needs. So a preview can start anywhere without waiting for the whole clip, and
  * gets exactly the samples that end up in the finished video. Times inside are whole samples.
  */
-import { CantUse } from '../media/source.ts'
+import { aMoment, CantUse } from '../media/source.ts'
 import type { Id, Range } from '../model/project.ts'
 import type { RenderPlan, SoundChange, SoundPart } from './plan.ts'
 
@@ -269,7 +269,7 @@ function slowed(track: Track, factor: number, length: number): Track {
     while (middles.length < count) {
       // Starting far into a long slow part takes a while, and the page has to stay usable.
       if (performance.now() - rested > 10) {
-        await new Promise((resolve) => { setTimeout(resolve) })
+        await aMoment()
         rested = performance.now()
       }
       const [first, last] = [middles.length, Math.min(count, middles.length + BATCH)]

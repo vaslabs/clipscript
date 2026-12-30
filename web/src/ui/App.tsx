@@ -11,7 +11,7 @@ import { Projects } from './Projects.tsx'
 import { Recording } from './Recording.tsx'
 import { onKey } from './Shortcuts.tsx'
 import {
-  chooseFile, dialog, explain, goHome, project, readOnly, redo, saved, say, screen,
+  chooseFile, clip, dialog, explain, goHome, project, readOnly, redo, saved, say, screen,
   steps, undo,
 } from './studio.ts'
 import { Timeline } from './Timeline.tsx'
@@ -89,8 +89,11 @@ function TopBar() {
       {editing && (
         <>
           <span class="sep" />
-          <button class="btn" title="Export the project as a zip (Ctrl+S)"
+          <button class="btn" title="The whole project, to back up or go on elsewhere (Ctrl+S)"
             onClick={() => { dialog.value = { kind: 'export' } }}>Export zip</button>
+          <button class="btn main" disabled={!clip.value?.parts.length}
+            title={clip.value?.parts.length ? 'The finished clip as an MP4, to watch and share' : 'Mark a cut first'}
+            onClick={() => { dialog.value = { kind: 'save' } }}>Save video</button>
         </>
       )}
     </header>

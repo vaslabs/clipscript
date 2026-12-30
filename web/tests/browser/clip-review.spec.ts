@@ -1,5 +1,5 @@
 /** What the review of the finished clip found. */
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -183,17 +183,9 @@ test('nothing is heard once the recording is gone', async ({ page, trouble }) =>
   trouble.errors.length = 0
 })
 
-test('a logo or song that is here but broken counts as missing, and can be chosen again', async ({ page }) => {
-  await plainInput(page)
-  await openRecording(page, recording)
-  await press(page, ...TWO_CUTS, 'ArrowUp')
-  await chooseWhole(page)
-  await answerWith(page, makeTone(folder, 'song.wav', 1), () => add(page, 'Music'))
-  await expect(row(page, 'Music')).toBeVisible()
-  await answerWith(page, makePicture(folder, 'badge.png', 'red'), () => add(page, 'Logo'))
-  await expect(row(page, 'Logo')).toBeVisible()
-  await expectSaved(page)
-  await page.evaluate(() => new Promise((resolve) => {
+/** Puts nonsense in the place of every file that the browser keeps. */
+const breakStored = (page: Page) =>
+  page.evaluate(() => new Promise((resolve) => {
     const opening = indexedDB.open('clipscript-studio')
     opening.addEventListener('success', () => {
       const all = opening.result.transaction('files', 'readwrite')
@@ -207,11 +199,23 @@ test('a logo or song that is here but broken counts as missing, and can be chose
       all.addEventListener('complete', () => { opening.result.close(); resolve(null) })
     })
   }))
+
+test('a logo or song that is here but broken counts as missing, and can be chosen again', async ({ page }) => {
+  await plainInput(page)
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS, 'ArrowUp')
+  await chooseWhole(page)
+  await answerWith(page, makeTone(folder, 'song.wav', 1), () => add(page, 'Music'))
+  await expect(row(page, 'Music')).toBeVisible()
+  await answerWith(page, makePicture(folder, 'badge.png', 'red'), () => add(page, 'Logo'))
+  await expect(row(page, 'Logo')).toBeVisible()
+  await expectSaved(page)
+  await breakStored(page)
   await page.reload()
   await page.getByTestId('file').setInputFiles(recording)
   await expect(cuts(page)).toHaveCount(2)
   await press(page, 'p')
-  await expect(message(page)).toContainText('Missing here: badge.png, song.wav.')
+  await expect(message(page)).toContainText("Can't be read: badge.png, song.wav.")
   // The rest is still shown.
   await expect.poll(() => clipNumber(page)).toBe(60)
   await message(page).getByRole('button', { name: 'Show the first' }).click()
@@ -224,4 +228,213 @@ test('a logo or song that is here but broken counts as missing, and can be chose
   await expect(message(page)).toContainText('song.wav is here again.')
   await press(page, 'Escape')
   await expect(message(page)).toBeEmpty()
+})
+
+/** A copy with the same name and size, but nothing useful in the middle, and the whole one. */
+function damagedCopy(name: string): [string, string] {
+  const good = mkdtempSync(join(folder, 'good-'))
+  const [damaged, whole] = [join(folder, name), join(good, name)]
+  run('ffmpeg', ['-v', 'error', '-i', recording, '-c', 'copy', whole])
+  const bytes = readFileSync(whole)
+  bytes.fill(0, Math.round(bytes.length * 0.25), Math.round(bytes.length * 0.85))
+  writeFileSync(damaged, bytes)
+  return [damaged, whole]
+}
+
+async function chooseWholeOne(page: Page, whole: string) {
+  await answerWith(page, whole, () => page.getByRole('button', { name: 'Choose another file' }).click())
+  await expect(page.getByRole('heading', { name: 'Is this the same recording?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Use this one anyway' }).click()
+}
+
+test('another file can take the place of a recording that is damaged inside', async ({ page, trouble }) => {
+  await plainInput(page)
+  const [damaged, whole] = damagedCopy('game.mp4')
+  await openRecording(page, damaged)
+  await press(page, 'i', 'Shift+ArrowRight', 'o')
+  // The player itself never gets to the damage.
+  await panel(page).getByLabel('End', { exact: true }).fill('00:08')
+  await press(page, 'Enter', 'p')
+  await clipClock(page).fill('5')
+  await press(page, 'Enter')
+  await expect(message(page)).toContainText("game.mp4 can't be read here, so the picture stopped.", { timeout: 20_000 })
+  await chooseWholeOne(page, whole)
+  await expect(cuts(page)).toHaveCount(1)
+  await press(page, 'p')
+  await clipClock(page).fill('5')
+  await press(page, 'Enter')
+  await expect.poll(() => clipNumber(page)).toBe(300)
+  await expect(message(page)).not.toContainText("can't be read")
+  trouble.errors.length = 0
+})
+
+test('also if the player gave up on it', async ({ page, trouble }) => {
+  await plainInput(page)
+  const [damaged, whole] = damagedCopy('final.mp4')
+  await openRecording(page, damaged)
+  await press(page, ...TWO_CUTS)
+  await expect(page.getByRole('heading', { name: 'The browser stopped playing final.mp4' }))
+    .toBeVisible({ timeout: 20_000 })
+  // As if this browser had kept the damaged one, such as from a zip.
+  await page.evaluate(async (bytes) => {
+    const file = new File([new Uint8Array(bytes)], 'final.mp4')
+    await new Promise((resolve) => {
+      const opening = indexedDB.open('clipscript-studio')
+      opening.addEventListener('success', () => {
+        const all = opening.result.transaction(['projects', 'files'], 'readwrite')
+        all.objectStore('projects').getAll().addEventListener('success', (event) => {
+          const [{ id, media }] = (event.target as IDBRequest<{ id: string; media: { id: string }[] }[]>).result as
+            [{ id: string; media: [{ id: string }] }]
+          all.objectStore('files').put({ mediaId: media[0].id, projectId: id, file })
+        })
+        all.addEventListener('complete', () => { opening.result.close(); resolve(null) })
+      })
+    })
+  }, [1, 2, 3])
+  await chooseWholeOne(page, whole)
+  await expect(page.getByRole('button', { name: 'Start cut' })).toBeVisible()
+  await expectSaved(page)
+  // The next time, it asks, rather than taking the damaged one again.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Choose final.mp4' })).toBeVisible()
+  trouble.errors.length = 0
+})
+
+test('a file with the same name but another size is the same song again', async ({ page }) => {
+  await plainInput(page)
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS)
+  await chooseWhole(page)
+  const song = makeTone(folder, 'tune.wav', 1)
+  await answerWith(page, song, () => add(page, 'Music'))
+  await expect(row(page, 'Music')).toBeVisible()
+  await expectSaved(page)
+  await page.evaluate(() => new Promise((resolve) => {
+    const opening = indexedDB.open('clipscript-studio')
+    opening.addEventListener('success', () => {
+      const all = opening.result.transaction('files', 'readwrite')
+      all.objectStore('files').clear()
+      all.addEventListener('complete', () => { opening.result.close(); resolve(null) })
+    })
+  }))
+  await page.reload()
+  await page.getByTestId('file').setInputFiles(recording)
+  await expect(cuts(page)).toHaveCount(2)
+  copyFileSync(makeTone(folder, 'longer.wav', 2), song)
+  await chooseWhole(page)
+  await answerWith(page, song, () => row(page, 'Music').getByRole('button', { name: /^Choose .* again$/ }).click())
+  await expect(message(page)).toContainText('tune.wav is here again.')
+  await expect(message(page)).not.toContainText('takes the place')
+})
+
+test('a message covers a standing warning only for a moment', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS, 'ArrowUp', 'p', 't')
+  await page.keyboard.type('Party 🎉')
+  await press(page, 'Enter', 'Escape')
+  const warning = 'the caption font has no character 🎉'
+  await expect(message(page)).toContainText(warning)
+  await add(page, 'Zoom')
+  await expect(message(page)).toContainText('Zoom added to the whole cut.')
+  await expect(message(page)).toContainText(warning, { timeout: 4000 })
+})
+
+const showsDamage = async (page: Page) => {
+  if (!await clipClock(page).isVisible()) await press(page, 'p')
+  await clipClock(page).fill('5')
+  await press(page, 'Enter')
+  await expect(message(page)).toContainText("can't be read here, so the picture stopped.", { timeout: 20_000 })
+}
+
+test('the old file can be kept, whatever is wrong with the other one', async ({ page, trouble }) => {
+  await plainInput(page)
+  const [damaged, whole] = damagedCopy('keep.mp4')
+  const [short, unknown] = [join(folder, 'short.mkv'), join(folder, 'unknown.mkv')]
+  makeRecording(short, 2)
+  run('ffmpeg', ['-v', 'error', '-i', short, '-c:v', 'mpeg4', '-an', unknown])
+  await openRecording(page, damaged)
+  await press(page, 'i', 'Shift+ArrowRight', 'o')
+  await panel(page).getByLabel('End', { exact: true }).fill('00:08')
+  await press(page, 'Enter')
+  await showsDamage(page)
+  const another = () => page.getByRole('button', { name: 'Choose another file' }).click()
+  const keep = async () => {
+    await page.getByRole('button', { name: 'Keep the old file' }).click()
+    await expect(cuts(page)).toHaveCount(1)
+    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+  }
+  await answerWith(page, whole, another)
+  await expect(page.getByRole('heading', { name: 'Is this the same recording?' })).toBeVisible()
+  // It is only remembered where it is, or not at all.
+  await expect(page.getByText('The copy in this browser will be removed.')).toHaveCount(0)
+  await keep()
+
+  await showsDamage(page)
+  await answerWith(page, unknown, another)
+  await expect(page.getByRole('heading', { name: 'Is this the same recording?' })).toHaveCount(0)
+  await keep()
+
+  await showsDamage(page)
+  await answerWith(page, short, another)
+  await page.getByRole('button', { name: 'Use this one anyway' }).click()
+  await expect(page.getByRole('heading', { name: "This file doesn't fit your cuts" })).toBeVisible()
+  await keep()
+  await showsDamage(page)
+  trouble.errors.length = 0
+})
+
+test('it says when the copy in this browser will be removed', async ({ page, trouble }) => {
+  await plainInput(page)
+  await page.addInitScript(() => Object.assign(window, { showSaveFilePicker: undefined }))
+  const [damaged, whole] = damagedCopy('inside.mp4')
+  await openRecording(page, damaged)
+  await press(page, 'i', 'Shift+ArrowRight', 'o')
+  await panel(page).getByLabel('End', { exact: true }).fill('00:08')
+  await press(page, 'Enter', 'Control+s')
+  await page.getByLabel(/^Include inside.mp4/).check()
+  const download = page.waitForEvent('download')
+  await page.getByRole('dialog').getByRole('button', { name: 'Export zip' }).click()
+  const zip = join(folder, 'inside.zip')
+  await (await download).saveAs(zip)
+  const before = page.url()
+  await page.getByTestId('file').setInputFiles(zip)
+  await page.getByRole('button', { name: 'Import' }).click()
+  await expect.poll(() => page.url()).not.toBe(before)
+  await expect(cuts(page)).toHaveCount(1)
+  await showsDamage(page)
+  await answerWith(page, whole, () => page.getByRole('button', { name: 'Choose another file' }).click())
+  await expect(page.getByText('The copy in this browser will be removed.')).toBeVisible()
+  // All of it fits in its box.
+  expect(await page.locator('.card').evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0)
+  await page.getByRole('button', { name: 'Use this one anyway' }).click()
+  await expect(cuts(page)).toHaveCount(1)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Choose inside.mp4' })).toBeVisible()
+  trouble.errors.length = 0
+})
+
+test('both dialogs say which song or logo can\'t be read', async ({ page }) => {
+  await plainInput(page)
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS)
+  await chooseWhole(page)
+  await answerWith(page, makeTone(folder, 'beat.wav', 1), () => add(page, 'Music'))
+  await expect(row(page, 'Music')).toBeVisible()
+  await answerWith(page, makePicture(folder, 'crest.png', 'red'), () => add(page, 'Logo'))
+  await expect(row(page, 'Logo')).toBeVisible()
+  await expectSaved(page)
+  await breakStored(page)
+  await page.reload()
+  await page.getByTestId('file').setInputFiles(recording)
+  await expect(cuts(page)).toHaveCount(2)
+  const dialog = page.getByRole('dialog')
+  await press(page, 'Control+s')
+  await expect(dialog).toContainText("Can't be read: beat.wav, crest.png.")
+  await expect(dialog.locator('.facts')).not.toContainText('beat.wav')
+  await press(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('banner').getByRole('button', { name: 'Save video' }).click()
+  await expect(dialog).toContainText("Can't be read: beat.wav, crest.png.")
+  await dialog.getByRole('button', { name: 'Show the first' }).click()
+  await expect(dialog).toHaveCount(0)
 })

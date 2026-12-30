@@ -10,12 +10,13 @@ import type { PreviewFiles } from '../render/preview.ts'
 import { effectTrouble, ScriptProblem } from '../script/generate.ts'
 import { whyNoScript } from '../script/why.ts'
 import * as finished from './finished.ts'
-import { broken, missing } from './kept.ts'
+import { type Music, openExtra } from './extras.ts'
+import { missing } from './kept.ts'
 import { framesOf, type Shown } from './moments.ts'
 import { chosenPlace, effectsIn, openEffect, scriptOf } from './panel.ts'
 import * as player from './player.ts'
 import {
-  clip, cutAt, explain, fileFor, leaveCut, project, quiet, recording, say, selected, selectedIndex, warningDone, wouldLose,
+  clip, cutAt, explain, leaveCut, project, quiet, recording, say, selected, selectedIndex, warningDone, wouldLose,
 } from './studio.ts'
 import { isOutdated } from './version.ts'
 
@@ -110,15 +111,18 @@ async function load() {
 }
 
 /** What to do if a part of the editor didn't load, and whether trying again can help. */
+export async function whyNotLoaded(what: string, to: string): Promise<{ text: string; again: boolean }> {
+  if (!await isOutdated()) return { text: `${what}, because a part of the editor didn't load.`, again: true }
+  const work = await wouldLose() ?? 'Your work is saved.'
+  return { text: `There is a newer version of the editor. Reload the page to ${to}. ${work}`, again: false }
+}
+
 async function sayNotLoaded(mine: number): Promise<void> {
-  const outdated = await isOutdated()
-  const work = outdated ? await wouldLose() ?? 'Your work is saved.' : ''
+  const { text, again } = await whyNotLoaded("The finished clip can't be shown", 'see the finished clip')
   if (mine !== round) return
   batch(() => {
-    canTryAgain.value = !outdated
-    trouble.value = outdated
-      ? `There is a newer version of the editor. Reload the page to see the finished clip. ${work}`
-      : "The finished clip can't be shown, because a part of the editor didn't load."
+    canTryAgain.value = again
+    trouble.value = text
   })
 }
 
@@ -130,19 +134,13 @@ export function tryAgain(): void {
   void refresh(project.value, clip.value, file)
 }
 
-type Music = Awaited<ReturnType<Engine['openMusic']>>
 /** Opened music and logos. Null if there is no such file, or it can't be used. */
 const opened = new Map<Id, Blob | Music | null>()
 let missingBefore = missing.peek()
 
 async function openAll(media: readonly Media[], { openMusic }: Engine): Promise<void> {
   await Promise.all(media.map(async (one) => {
-    const file = await fileFor(one).catch(() => undefined)
-    const opening = !file ? null : one.kind === 'music' ? openMusic(file)
-      : createImageBitmap(file).then((image) => { image.close(); return file })
-    const usable = opening && await opening.catch((error: unknown) => { console.warn(error); return null })
-    if (file && !usable) broken.value = new Set([...broken.value, one.id])
-    opened.set(one.id, usable)
+    opened.set(one.id, await openExtra(one, openMusic))
   }))
 }
 

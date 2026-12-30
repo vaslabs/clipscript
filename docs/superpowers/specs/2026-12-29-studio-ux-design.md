@@ -59,7 +59,7 @@ The mockup was driven through this in Chrome with real clicks and keys. An actio
 | First caption | `↑`; time box; `3113`; `T`; type "Skill issue" | 5 |
 | Vertical | *Whole clip*; *Vertical* | 2 |
 | Music | *Music*; choose the file | 2 |
-| Save | *Save video*; *Choose where to save*; confirm | 3 |
+| Save | *Save video*; *Save video* in the dialog | 2 |
 
 What keeps it short:
 
@@ -208,7 +208,7 @@ Names in *italics* are entries in the mockup's menu.
 | *Script* | Read-only, with the selected cut's lines highlighted, and *Copy*. |
 | *Export zip* | What is included, a checkbox for the recording with its size, and what isn't read back. |
 | *Import zip*, *Import refused* | What was found, and that it opens as a new project; or the exact reason it was refused. |
-| *Save video*, *Too long to save* | Name, length, picture size, file size. Any problem is above these, with *Export zip instead*. |
+| *Save video*, *Too long to save* | Name, length, picture size, file size. If something blocks saving, one box takes their place: "Fix these first:" ("Fix this first:" for one), a line for each with its link, and *Export zip instead* where the zip can do it. Reduce noise is a plain note below it. The export dialog says when someone wants the video. Videos and zips are normal downloads. The browser's window for saving is never used, because it empties an existing file as soon as it is chosen. |
 | *Saving*, *Saved video*, *Save failed* | Percent, frames, time left, Cancel; then done, or why not and what to do. |
 | *Second tab* | Read-only with a banner. Playing, copying the script, exporting and saving still work. When the other tab closes, editing turns on. |
 | *Not saved* | Red status and banner with the real cause and *Export zip*. It stays until a save works. |
@@ -254,7 +254,7 @@ Rules the plan leaves open:
 - A warning goes with the next thing that works, such as play, step, jump or an edit. An *Undo* in a message is only there while it undoes what the message says.
 - In the clip preview, opening or changing an effect while paused goes to where it can be seen, unless it can be already. The open text is shown at rest.
 - `Ctrl+S` opens the export dialog with *Export zip* focused, so Enter finishes.
-- `Escape` closes a dialog or menu, leaves a field, or cancels a cut in progress.
+- `Escape` closes a dialog or menu, leaves a field, or cancels a cut in progress. While a video is being saved it does nothing: only *Cancel* stops that.
 
 ## 11. Accessibility
 
@@ -333,13 +333,21 @@ Sentence case. Say what happened, then what to do. No exclamation marks and no c
 | Saved / not | Saved in this browser / Your last changes aren't saved: this browser's storage is full. Keep this tab open and export the zip. |
 | Permission | Allow match.mkv again. The browser asks each time you come back. Your 2 cuts are safe. |
 | Missing | Can't find match.mkv. It may have been moved or renamed. Your 2 cuts are safe. Choose the file to carry on. |
-| Different file | Is this the same recording? If it's a different recording, your cuts will show the wrong moments. |
+| Different file | Is this the same recording? If it's a different recording, your cuts will show the wrong moments. If this browser has a copy of the old one: If you use this one, keep the file. The copy in this browser will be removed. |
+| The other file doesn't work, but the old one does | *Choose another file* and *Keep the old file*, which goes back to the editor |
+| Export, a song or logo that can't be read | Can't be read: song.wav. The script may stop there. |
 | Second tab | This project is open in another tab. You can look, but not change it here. Close the other tab to edit. |
 | Preview is late | Preview is skipping frames. The finished video will be smooth. |
 | Reduce noise, in the effect | Not heard in this browser, and not in videos saved here. It works when you run the script from the zip. |
-| Reduce noise, before saving | The saved video won't have Reduce noise. To get it, export the zip and run its script. |
+| Reduce noise, before saving | The saved video won't have Reduce noise. To get it, export the zip and run its script with make-video.sh. |
+| Save or export | One MP4 to watch and share. / To watch or share the clip, save the video instead. |
 | Over 10 minutes | This clip is 12:40 long. Videos saved here can be up to 10 minutes. Shorten it, or export the zip and run its script. |
-| Saving | Frame 315 of 594, about 6 s left. Keep this tab open. Closing it stops the save. |
+| Saving | 53% About 6 s left. Keep this tab open. Closing it stops the save. (Once a save is known to go on in a hidden tab: You can use other tabs. Closing this one stops the save.) |
+| Saving, the tab's title | 53% – Saving, then Video is ready or No video until the person is back on the page |
+| Video or zip is made | match-Clip-1.mp4 is in your browser's downloads. *Download again* |
+| Too little room | There isn't enough room to make the zip. Free some disk space, and try again. / There may not be enough room: the video can take up to 900 MB, and this browser has 400 MB left. Free some disk space first. |
+| HDR recording, next to its name | HDR: the finished clip's colors look stronger than here |
+| The browser doesn't know the picture's format | To use it, convert it to H.264. / iPhones record HEVC by default, which many browsers can't play. For the next videos, choose Settings > Camera > Formats > Most Compatible on the iPhone. |
 | Cancelled | Stopped. No video was saved. |
 | Failed | The video wasn't saved. (the real cause) Your project is safe. |
 | Export zip | Keeps the whole project in one file, to back up, send, or run on the command line. / Without it, whoever opens the zip needs their own copy of match.mkv. / Opening the zip here restores everything. Changes made to the scripts aren't read back. |

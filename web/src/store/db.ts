@@ -121,6 +121,10 @@ export async function saveFile(file: StoredFile): Promise<void> {
   await (await database()).put('files', file)
 }
 
+export async function forgetFile(mediaId: Id): Promise<void> {
+  await (await database()).delete('files', mediaId)
+}
+
 export async function loadFile(mediaId: Id): Promise<StoredFile | null> {
   return await (await database()).get('files', mediaId) ?? null
 }

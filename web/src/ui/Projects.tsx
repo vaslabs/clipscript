@@ -4,7 +4,7 @@ import { formatTime } from '../model/time.ts'
 import { Icon } from './icons.tsx'
 import type { Reason } from './player.ts'
 import {
-  allowAgain, chooseFile, cutCount, dialog, downloadDamaged, goHome, note, openProject, project,
+  allowAgain, chooseAnother, chooseFile, cutCount, dialog, downloadDamaged, goHome, keepOld, note, openProject, project,
   openAgain, projects, say, screen, startNew, storageProblem, useAnyway,
 } from './studio.ts'
 import { count, sizeText } from './words.ts'
@@ -19,7 +19,7 @@ function content() {
   switch (now.kind) {
     case 'home': return <Home />
     case 'opening': return <Opening key={now.name} name={now.name} size={now.size} />
-    case 'cant-play': return <CantPlay name={now.name} reason={now.reason} />
+    case 'cant-play': return <CantPlay {...now} />
     case 'permission': return (
       <Card title={`Allow ${now.media.name} again`}>
         <p>The browser asks each time you come back. <Safe /></p>
@@ -46,7 +46,7 @@ function content() {
         <p>{now.reason} <Safe /></p>
         <dl class="facts num"><dt>Before</dt><dd>{looks(now.media)}</dd></dl>
         <div class="row">
-          <button class="btn main" onClick={() => chooseFile('video')}>Choose another file</button>
+          <Another keep={now.keep} main />
           <button class="btn" onClick={() => { dialog.value = { kind: 'export' } }}>Export zip</button>
         </div>
       </Card>
@@ -57,11 +57,12 @@ function content() {
           <dt>Before</dt><dd>{looks(now.media)}</dd>
           <dt>Now</dt><dd>{looks(now.chosen.file, now.facts)}</dd>
         </dl>
-        <p>If it's a different recording, your cuts will show the wrong moments.</p>
+        <p>If it's a different recording, your cuts will show the wrong moments.{now.copy
+          && ' If you use this one, keep the file. The copy in this browser will be removed.'}</p>
         <div class="row">
           <button class="btn main" onClick={() => startNew(now.chosen)}>Start a new project</button>
           <button class="btn" onClick={() => useAnyway(now.chosen)}>Use this one anyway</button>
-          <button class="btn quiet" onClick={() => chooseFile('video')}>Choose another file</button>
+          <Another keep={now.keep} />
         </div>
       </Card>
     )
@@ -70,6 +71,7 @@ function content() {
         <p>Opening it again may help. <Safe /></p>
         <div class="row">
           <button class="btn main" onClick={openAgain}>Open it again</button>
+          <button class="btn" onClick={chooseAnother}>Choose another file</button>
           <button class="btn" onClick={() => { dialog.value = { kind: 'export' } }}>Export zip</button>
         </div>
       </Card>
@@ -96,6 +98,17 @@ function content() {
   }
 }
 
+/** Another file, or back to the one that was open if it still works. */
+function Another({ keep, main = false }: { keep: boolean; main?: boolean }) {
+  return (
+    <>
+      <button class={`btn ${main ? 'main' : 'quiet'}`}
+        onClick={() => void (keep ? chooseAnother() : chooseFile('video'))}>Choose another file</button>
+      {keep && <button class="btn" onClick={() => void keepOld()}>Keep the old file</button>}
+    </>
+  )
+}
+
 /** What tells two files apart. The length is only known once a file was opened. */
 function looks(file: { name: string; size: number; lastModified?: number; duration?: number },
   { duration = file.duration }: { duration?: number } = {}): string {
@@ -111,7 +124,11 @@ function Card({ title, children }: { title: string; children: ComponentChildren 
 
 /** The message line, on screens that don't have the editor's. */
 function ScreenNote() {
-  return <p role="status" class={note.value?.bad ? 'warn' : ''}>{note.value?.text}</p>
+  const { text, bad, handed } = note.value ?? {}
+  return (
+    <p role="status" class={bad ? 'warn' : ''}>{text}{handed && <> <button class="link"
+      onClick={handed.again}>Download again</button></>}</p>
+  )
 }
 
 function Safe() {
@@ -187,7 +204,7 @@ function Opening({ name, size }: { name: string; size: number }) {
 }
 
 /** What to say, and the ffmpeg settings that would really help, if any would. */
-const REASONS: Record<Reason, { title: string; text: string; settings?: string }> = {
+const REASONS: Record<Reason, { title: string; text: string; settings?: string; more?: string }> = {
   empty: { title: 'This file is empty',
     text: 'There is nothing in it. It may not have finished copying. Copy it again, or choose another file.' },
   damaged: { title: 'This file is damaged or cut off',
@@ -195,14 +212,15 @@ const REASONS: Record<Reason, { title: string; text: string; settings?: string }
   'not-a-video': { title: 'No video found in this file',
     text: 'The browser could not find a picture it knows in it. Choose a recording, such as an MKV or MP4 file, or a project zip.' },
   'picture-format': { title: "This browser can't play this file",
-    text: 'It stores the picture in a way this browser does not know. Make a copy it can play. In a terminal, run:',
-    settings: '-c:v libx264 -crf 18 -c:a aac' },
+    text: 'It stores the picture in a way this browser does not know. To use it, convert it to H.264. In a terminal, run:',
+    settings: '-c:v libx264 -crf 18 -c:a aac',
+    more: "iPhones record HEVC by default, which many browsers can't play. For the next videos, choose Settings > Camera > Formats > Most Compatible on the iPhone." },
   player: { title: "This browser can't play this file",
     text: 'Make a copy it can play. In a terminal, run:', settings: '-c copy' },
 }
 
-function CantPlay({ name, reason }: { name: string; reason: Reason }) {
-  const { title, text, settings } = REASONS[reason]
+function CantPlay({ name, reason, keep = false }: { name: string; reason: Reason; keep?: boolean }) {
+  const { title, text, settings, more } = REASONS[reason]
   // A name with other characters could mean something else in a terminal.
   const simple = /^\w[\w. ()-]*$/.test(name) ? name : 'in.mkv'
   const command = `ffmpeg -i "${simple}" ${settings} out.mp4`
@@ -213,10 +231,10 @@ function CantPlay({ name, reason }: { name: string; reason: Reason }) {
       <p class="dim">{name}</p>
       <p>{text} {project.value && <Safe />}</p>
       {settings && <div class="cmd">{command}</div>}
+      {more && <p class="dim">{more}</p>}
       <div class="row">
         {settings && <button class="btn main" onClick={copy}>Copy command</button>}
-        <button class={`btn ${settings ? '' : 'main'}`} onClick={() => chooseFile('video')}>
-          Choose another file</button>
+        <Another keep={keep} main={!settings} />
       </div>
     </Card>
   )

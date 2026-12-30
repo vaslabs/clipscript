@@ -10,12 +10,13 @@ import {
 } from '../model/project.ts'
 import { joinedTime, partLength } from '../model/time.ts'
 import {
-  createProject, deleteProject, type Hold, holdProject, keepStorage, listProjects, loadFile, loadProject,
-  type ProjectSummary, rawProject, saveFile, saveProject,
+  createProject, deleteProject, forgetFile, type Hold, holdProject, keepStorage, listProjects, loadFile, loadProject,
+  type ProjectSummary, rawProject, saveFile, saveProject, type StoredFile,
 } from '../store/db.ts'
 import { saveProblem, Saver, type SaveState } from '../store/saver.ts'
 import { canRead, choose, type Chosen, download, isZip, reopen } from './files.ts'
 import * as finished from './finished.ts'
+import type { Handed } from './handover.ts'
 import { findMissing, missing, unstored, unstoredIn } from './kept.ts'
 import type { Moment } from './moments.ts'
 import { textNews } from './news.ts'
@@ -27,24 +28,25 @@ export type Screen =
   | { kind: 'starting' }
   | { kind: 'home' }
   | { kind: 'opening'; name: string; size: number }
-  | { kind: 'cant-play'; name: string; reason: player.Reason }
+  /** `keep`: the file that was open before still works. */
+  | { kind: 'cant-play'; name: string; reason: player.Reason; keep?: boolean }
   | { kind: 'permission'; media: Media; handle: FileSystemFileHandle }
   | { kind: 'missing'; media: Media }
   /** The chosen file can be read, but it ends before a cut does, for example. */
-  | { kind: 'unfit'; media: Media; reason: string }
-  /** `facts` are there if the file was opened to compare it. */
-  | { kind: 'different'; media: Media; chosen: Chosen; facts?: player.Facts }
+  | { kind: 'unfit'; media: Media; reason: string; keep: boolean }
+  /** `copy`: this browser has the old one inside the project, and accepting another removes it. */
+  | { kind: 'different'; media: Media; chosen: Chosen; facts: player.Facts; keep: boolean; copy: boolean }
   /** The file can't be read any more, or the player gave up on it. */
   | { kind: 'lost'; media: Media; why: 'file' | 'player' }
   | { kind: 'damaged'; id: Id; reason: string }
   | { kind: 'editor' }
 export type Dialog =
-  | { kind: 'keys' } | { kind: 'about' } | { kind: 'export' }
+  | { kind: 'keys' } | { kind: 'about' } | { kind: 'export' } | { kind: 'save' }
   | { kind: 'import'; file: File }
   | { kind: 'delete'; project: ProjectSummary }
   | { kind: 'rename'; what: 'project' | 'clip' }
 /** `see` offers the other view. `undo` is the version that the message is about: only that is undone. */
-export type Note = { text: string; bad?: boolean; undo?: Project; see?: 'clip' | 'recording' }
+export type Note = { text: string; bad?: boolean; undo?: Project; see?: 'clip' | 'recording'; handed?: Handed }
 
 export const screen = signal<Screen>({ kind: 'starting' })
 export const dialog = signal<Dialog | null>(null)
@@ -58,6 +60,8 @@ export const saved = signal<SaveState>({ kind: 'saved' })
 export const clipId = signal<Id>('')
 /** A cut, or the whole clip. */
 export const selected = signal<Id | null>(null)
+/** True while a video is being written. Nothing may be opened or closed then. */
+export const saving = signal(false)
 export const WHOLE = 'finish'
 /** Where a cut starts, between I and O. */
 export const mark = signal<number | null>(null)
@@ -83,10 +87,20 @@ let noteTimer: ReturnType<typeof setTimeout> | undefined
 /** `undo` offers to undo the last change, if that changed anything. */
 export function say(text: string, { undo: offers, ...more }: Omit<Note, 'text' | 'undo'> & { undo?: boolean } = {}): void {
   clearTimeout(noteTimer)
+  note.value?.handed?.letGo()
   note.value = { text, ...more, ...(offers && changed && changed === project.value && { undo: changed }) }
   noteTimer = setTimeout(quiet, 10_000)
 }
-export function quiet(): void { note.value = null }
+export function quiet(): void {
+  note.value?.handed?.letGo()
+  note.value = null
+}
+/** Stays longer than other messages, because it takes a while to notice that nothing came. */
+export function sayHanded(handed: Handed): void {
+  say(`${handed.name} is in your browser's downloads.`, { handed })
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(quiet, 60_000)
+}
 /** A warning is over once something works. */
 export function warningDone(): void { if (note.value?.bad) quiet() }
 
@@ -473,6 +487,7 @@ export async function wouldLose(): Promise<string | null> {
 }
 
 async function leave(): Promise<boolean> {
+  if (saving.value) return false
   const loss = await wouldLose()
   if (loss) {
     say(loss, { bad: true })
@@ -547,6 +562,14 @@ export async function chooseFile(kind: 'video' | 'zip'): Promise<void> {
   }
 }
 
+/** Another file under the same cuts, also if it looks the same: the one that is open is damaged. */
+export async function chooseAnother(): Promise<void> {
+  try {
+    const chosen = await choose('video')
+    if (chosen && project.value) await compare(chosen)
+  } catch (error) { say(explain(error), { bad: true }) }
+}
+
 async function openRecording(chosen: Chosen): Promise<void> {
   const { file } = chosen
   await refreshProjects()
@@ -565,7 +588,7 @@ async function openRecording(chosen: Chosen): Promise<void> {
     ?? fitting[0] ?? alike[0]
   if (!known) return startNew(chosen)
   if (known.id !== project.value?.id) await openProject(known.id, chosen)
-  else if (known.recording!.lastModified === file.lastModified)
+  else if (screen.value.kind === 'editor' && known.recording!.lastModified === file.lastModified)
     return say('This recording is already open.')
   else await useRecording(chosen)
   sayContinuing(known.id)
@@ -754,25 +777,58 @@ function looksDifferent(media: Media, { duration, width, height, fps }: player.F
     || (media.fps !== undefined && differ(media.fps[0] / media.fps[1], fps[0] / fps[1], 0.01))
 }
 
+/** Whether the file that was open can be gone back to, after trying `file`. */
+const canKeep = async (file: File) =>
+  currentFile !== null && currentFile !== file && await canRead(currentFile)
+
+async function askIfSame(media: Media, chosen: Chosen, facts: player.Facts, mine: number): Promise<void> {
+  const keep = await canKeep(chosen.file)
+  const copy = !readOnly.value && !!(await loadFile(media.id).catch(() => null))?.file
+  if (mine === attempt) screen.value = { kind: 'different', media, chosen, facts, keep, copy }
+}
+
+/** Goes back to the file that was open before another one was tried. */
+export async function keepOld(): Promise<void> {
+  attempt++
+  quiet()
+  if (player.reader.value && !player.lost.value) screen.value = { kind: 'editor' }
+  else await openAgain()
+}
+
+/** Asks whether it is the same recording. */
+async function compare(chosen: Chosen): Promise<void> {
+  const media = recording.value!
+  const { file } = chosen
+  const mine = ++attempt
+  try {
+    const facts = await player.inspect(file)
+    if (mine === attempt) await askIfSame(media, chosen, facts, mine)
+  } catch (error) {
+    const keep = await canKeep(file)
+    if (mine !== attempt) return
+    // There is a way to make a copy that plays, and that screen has it.
+    if (error instanceof player.CantPlay && error.reason === 'picture-format')
+      screen.value = { kind: 'cant-play', name: file.name, reason: error.reason, keep }
+    else say(whyNot(error, file), { bad: true })
+  }
+}
+
+/**
+ * Notes where the recording is. A copy that this browser keeps is only given up after a clear yes:
+ * a file with the same name and size may still be another one, or damaged.
+ */
+async function keepPlace(place: StoredFile, sure: boolean): Promise<void> {
+  if (!sure && (await loadFile(place.mediaId))?.file) return
+  if (place.handle) await saveFile(place)
+  else if (sure) await forgetFile(place.mediaId)
+}
+
 /** Puts a file under the project's cuts. A file that looks different needs a clear yes. */
 export async function useRecording(chosen: Chosen, sure = false): Promise<void> {
   const media = recording.value
   if (!media) return
   const { file, handle } = chosen
-  if (!sure && (file.name !== media.name || file.size !== media.size)) {
-    const mine = ++attempt
-    try {
-      const facts = await player.inspect(file)
-      if (mine === attempt) screen.value = { kind: 'different', media, chosen, facts }
-    } catch (error) {
-      if (mine !== attempt) return
-      // There is a way to make a copy that plays, and that screen has it.
-      if (error instanceof player.CantPlay && error.reason === 'picture-format')
-        screen.value = { kind: 'cant-play', name: file.name, reason: error.reason }
-      else say(whyNot(error, file), { bad: true })
-    }
-    return
-  }
+  if (!sure && (file.name !== media.name || file.size !== media.size)) return compare(chosen)
   const mine = ++attempt
   screen.value = { kind: 'opening', name: file.name, size: file.size }
   try {
@@ -780,38 +836,37 @@ export async function useRecording(chosen: Chosen, sure = false): Promise<void> 
     if (mine !== attempt) return
     if (!sure && looksDifferent(media, facts)) {
       player.unload()
-      screen.value = { kind: 'different', media, chosen, facts }
-      return
+      return await askIfSame(media, chosen, facts, mine)
     }
     const changes = { name: file.name, size: file.size, lastModified: file.lastModified, ...facts }
     const same = Object.entries(changes).every(([key, value]) =>
       JSON.stringify(media[key as keyof Media]) === JSON.stringify(value))
     // Not a step to undo: it is about the file, not about the edit.
     const next = same ? project.value! : updateMedia(project.value!, media.id, changes)
+    const before = currentFile
     currentFile = file
     if (!readOnly.value) {
       if (!same) {
         adopt(next)
         saver.change(next)
       }
-      if (handle) {
-        saveFile({ mediaId: media.id, projectId: next.id, handle })
-          .catch((error: unknown) => console.warn(error))
-      }
+      keepPlace({ mediaId: media.id, projectId: next.id, ...(handle && { handle }) }, sure && file !== before)
+        .catch((error: unknown) => console.warn(error))
     }
     screen.value = { kind: 'editor' }
     const first = clip.value?.parts[selectedIndex.value]
     if (first) player.seekToCut(first.start)
   } catch (error) {
+    const keep = await canKeep(file)
     if (mine !== attempt) return
     player.unload()
     if (error instanceof player.CantPlay) {
-      screen.value = { kind: 'cant-play', name: file.name, reason: error.reason }
+      screen.value = { kind: 'cant-play', name: file.name, reason: error.reason, keep }
       return
     }
     if (error instanceof EditError) {
       quiet()
-      screen.value = { kind: 'unfit', media, reason: error.message }
+      screen.value = { kind: 'unfit', media, reason: error.message, keep }
       return
     }
     screen.value = { kind: 'missing', media }
@@ -823,7 +878,8 @@ export async function useRecording(chosen: Chosen, sure = false): Promise<void> 
 effect(() => {
   const why = player.lost.value
   const media = recording.peek()
-  if (!why || !media || screen.peek().kind !== 'editor') return
+  // While a video is being saved, that dialog says what happened. This comes once it is closed.
+  if (!why || !media || dialog.value?.kind === 'save' || screen.peek().kind !== 'editor') return
   batch(() => {
     dialog.value = null
     quiet()

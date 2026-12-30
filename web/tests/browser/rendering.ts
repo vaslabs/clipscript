@@ -16,7 +16,7 @@ export const cut = (mediaId: string, start: number, end: number, effects: Effect
   ({ id: `${mediaId}${start}`, mediaId, start, end, effects })
 
 let script: Promise<string> | undefined
-function bundled(): Promise<string> {
+export function bundled(): Promise<string> {
   script ??= build({
     configFile: false, logLevel: 'error', root: join(ROOT, 'web'),
     build: {

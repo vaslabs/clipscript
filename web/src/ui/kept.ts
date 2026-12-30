@@ -27,6 +27,15 @@ export const unstoredIn = (project: Project | null): Media[] =>
 export const missingIn = (project: Project): Media[] =>
   extras(project).filter((one) => missing.value.has(one.id))
 
+export const listed = (all: readonly Media[]) => all.map((one) => one.name).toSorted().join(', ')
+/** The names, apart by what is wrong with them. */
+export function whatIsWrong(files: readonly Media[]): string {
+  const unread = files.filter((one) => broken.value.has(one.id))
+  const gone = files.filter((one) => !broken.value.has(one.id))
+  return [gone.length && `Missing here: ${listed(gone)}.`, unread.length && `Can't be read: ${listed(unread)}.`]
+    .filter(Boolean).join(' ')
+}
+
 /** Looks for the files of a project that was opened. */
 export async function findMissing(project: Project): Promise<ReadonlySet<Id>> {
   const wanted = extras(project)

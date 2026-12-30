@@ -239,8 +239,8 @@ export async function bringBack(gone: Media): Promise<string | null> {
     const swap = project.value
     const { id } = mediaNamed(project.value, media.name)!
     await saveFile({ mediaId: id, projectId, file }).then(() => noteFile(id), () => noteFile(id, file))
-    if (same) say(`${file.name} is here again.`)
-    else say(`${file.name} takes the place of ${gone.name}.`, { undo: project.value === swap })
+    say(file.name === gone.name ? `${file.name} is here again.` : `${file.name} takes the place of ${gone.name}.`,
+      { undo: !same && project.value === swap })
     sayUnstored({ ...media, id })
     return null
   } catch (error) { return explain(error) }

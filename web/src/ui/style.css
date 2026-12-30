@@ -143,7 +143,8 @@ header .name { font-weight: 600; font-size: var(--f-l); }
 .list { list-style: none; padding: 0; margin: var(--s2) 0 0; }
 .list button:not(.ico) { width: 100%; text-align: left; display: flex; align-items: center; gap: var(--s3); padding: 8px 12px; border-radius: var(--r2); min-height: 40px; }
 .list button:hover { background: var(--bg-2); }
-.panelbox { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r3); padding: var(--s6); display: grid; gap: var(--s4); }
+.panelbox { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r3); padding: var(--s6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.card .row { flex-wrap: wrap; }
 .cmd { font: 12px/1.5 var(--mono); background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 10px; user-select: all; overflow-wrap: anywhere; }
 
 /* Dialogs and menus */
@@ -203,6 +204,7 @@ dialog.dlg { color: var(--text); }
 dialog.dlg::backdrop { background: #000a; }
 dialog.dlg:not([open]) { display: none; }
 .dlg ul { margin: 0; padding-left: 20px; }
+.dlg ul.plain { list-style: none; padding: 0; display: grid; gap: var(--s2); margin-top: var(--s2); }
 .screen { min-height: 100%; }
 .card > p:empty { display: none; }
 .about { display: grid; gap: 10px; }

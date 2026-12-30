@@ -170,12 +170,13 @@ export class Painter {
    */
   check(context: Context): void {
     if (!this.#lost && !this.#witness.isContextLost() && !context.isContextLost()) {
-      // A finished frame has no see-through pixels, and a blank one has nothing else. One pixel
+      // A blank frame is see-through, and a finished one isn't, or only by 1 % where a blurred
+      // background is enlarged. One pixel
       // is read through a canvas of its own: Chrome stops using the graphics card for a canvas
       // that is read often, and never uses it for very small ones.
       const probe = newCanvas(PROBE, PROBE)
       probe.drawImage(context.canvas, 0, 0, 1, 1, 0, 0, 1, 1)
-      const there = probe.getImageData(0, 0, 1, 1).data[3] === 255
+      const there = probe.getImageData(0, 0, 1, 1).data[3]! > 127
       free(probe)
       if (there) return
     }
