@@ -94,11 +94,8 @@ test('text lasts 2 s as watched, also in slow motion', async ({ page }) => {
 test('someone who only cuts sees buttons and nothing else', async ({ page }) => {
   await twoCuts(page)
   await expect(effects(page)).toHaveCount(0)
-  await expect(panel(page).getByText("not yet in the player.")).toHaveCount(0)
   expect(await panel(page).locator('.chips button').allTextContents())
     .toEqual(['Text', 'Slow', 'Zoom', 'Mute', 'More'])
-  await add(page, 'Zoom')
-  await expect(panel(page).getByText("not yet in the player.")).toBeVisible()
 })
 
 test('every effect finds its place, and a second one of a kind is not added', async ({ page }) => {

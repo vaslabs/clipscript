@@ -228,7 +228,7 @@ export function Choice({ label, options, value, look = 'seg', choose }: {
 }
 
 /** As they lie on the picture. */
-const GRID: Position[] = ['top-left', 'top', 'top-right', 'left', 'center', 'right',
+export const GRID: Position[] = ['top-left', 'top', 'top-right', 'left', 'center', 'right',
   'bottom-left', 'bottom', 'bottom-right']
 const PLACES: Option[] = GRID.map((value) => ({
   value, label: `${value[0]!.toUpperCase()}${value.slice(1).replace('-', ' ')}`,

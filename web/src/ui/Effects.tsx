@@ -10,7 +10,7 @@ import {
 import { Choice, Fields } from './Fields.tsx'
 import { cameByMouse, focusOn, focusRowOf } from './focus.ts'
 import { Icon } from './icons.tsx'
-import { missingIn } from './kept.ts'
+import { broken, missingIn } from './kept.ts'
 import { clip, project, readOnly, selectedIndex } from './studio.ts'
 import { lengthText } from './words.ts'
 
@@ -19,11 +19,9 @@ export function Effects() {
   const place = chosenPlace()
   const effects = effectsIn(clip.value!, place)
   const box = useKeptFocus(place, effects)
-  const reshaped = !place.partId && shapeOf(clip.value!).shape !== 'original'
   return (
     <div ref={box}>
       {!readOnly.value && <Buttons key={place.partId} inCut={place.partId !== undefined} />}
-      {(effects.length > 0 || reshaped) && <NotInPlayerYet />}
       {effects.length > 0 && <List key={place.partId ?? place.clipId} place={place} effects={effects} />}
     </div>
   )
@@ -48,11 +46,6 @@ function useKeptFocus({ clipId, partId }: Place, effects: Effect[]) {
       mouse)
   }, [key, effects])
   return box
-}
-
-/** Until the clip preview exists (Task 12). Then remove this and its one use above. */
-function NotInPlayerYet() {
-  return <p class="small dim soon">Shown in the finished video, not yet in the player.</p>
 }
 
 function Buttons({ inCut }: { inCut: boolean }) {
@@ -139,7 +132,9 @@ function Row({ place, effects, index, moveBy }: {
   const problem = effectTrouble(now, place, effect.id)
   // While it is open, the reason is next to the words.
   const trouble = open ? null : problem
-  const gone = missingIn(now).find((one) => 'mediaId' in effect && one.id === effect.mediaId)
+  const file = 'mediaId' in effect ? effect.mediaId : undefined
+  const gone = missingIn(now).find((one) => one.id === file)
+    ?? now.media.find((one) => one.id === file && broken.value.has(one.id))
   const note = `${effect.id}-note`
   const what = summary(effect as never, now.media)
   // Text usually lasts as long as the cut or clip, or has times that its words would hide.
@@ -218,7 +213,7 @@ function Row({ place, effects, index, moveBy }: {
 function Missing({ media }: { media: Media }) {
   const [problem, setProblem] = useState<string | null>(null)
   return (
-    <span class="wrong">{problem ?? `${media.name} is missing.`} {!readOnly.value && <button
+    <span class="wrong">{problem ?? `${media.name} ${broken.value.has(media.id) ? "can't be read" : 'is missing'}.`} {!readOnly.value && <button
       class="link" aria-label={`Choose ${media.name} again`}
       onClick={() => void bringBack(media).then(setProblem)}>Choose it again</button>} </span>
   )

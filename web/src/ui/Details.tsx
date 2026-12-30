@@ -18,7 +18,7 @@ function choose(event: KeyboardEvent): void {
 /** The right side: what is chosen on the left and its effects, or the script. */
 export function Details() {
   return (
-    <section class="right" aria-label="Details">
+    <section class="right" aria-label="Details" onClickCapture={leaveCut} onKeyDownCapture={leaveCut}>
       <div class="phead">
         <div class="seg" role="tablist" onKeyDown={choose}>
           {(['effects', 'script'] as const).map((one) => (
@@ -28,8 +28,7 @@ export function Details() {
           ))}
         </div>
       </div>
-      <div id="details" class="panel" role="tabpanel" aria-labelledby={`tab-${tab.value}`}
-        onClickCapture={leaveCut} onKeyDownCapture={leaveCut}>
+      <div id="details" class="panel" role="tabpanel" aria-labelledby={`tab-${tab.value}`}>
         {tab.value === 'effects' ? <Chosen /> : <ScriptPanel />}
       </div>
     </section>

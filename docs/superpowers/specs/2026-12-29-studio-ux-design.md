@@ -34,7 +34,7 @@ Also left out: tracks to stack things on, a separate source viewer, a media libr
 | Principle | Decision here |
 |---|---|
 | Recognition over recall | Buttons have words. `I`, `O`, `T`, `P`, `[` and `]` are printed on their buttons. |
-| Few modes | Only one: *Recording* or *Clip preview*. It changes only when the person changes it. |
+| Few modes | Only one: *Recording* or *Finished clip*, a switch above the picture (the clip preview in this document). It changes only when the person changes it. |
 | Visible state | A cut in progress is an amber stripe on the timeline and a sentence under the picture. |
 | Undo, not confirmation | Removing a cut or effect happens at once and offers *Undo*. The only confirmation is deleting a whole project, which undo can't bring back. |
 | Prevent errors | New effects go where they work best in the order, so warnings are rare. |
@@ -125,7 +125,7 @@ Details:
 - Both are always under the picture. The one belonging to the current view is the box you can type in; the other is shown beside it.
 - The finished clock is labelled "In the clip", because "Finished clip" reads like the clip's length. Outside every cut it says "not in a cut".
 - If a moment is in several cuts, the selected cut counts; otherwise the first in playing order.
-- `P` keeps the moment: 31:13 in cut 2 becomes 00:07.9 in the preview, and back.
+- `P` keeps the moment: 31:13 in cut 2 becomes 00:07.9 in the preview, and back. At a cut's end, as right after `O`, it opens at that cut's start. Outside every cut it shows the start of the chosen cut, and someone who only looked comes back to where they were.
 - A slowed cut says "2 s of recording, plays for 4 s".
 - Text in a cut shows both: `31:13 – 31:14.5`, and below it "In the clip 00:04 – 00:05.5".
 
@@ -200,8 +200,9 @@ Names in *italics* are entries in the mockup's menu.
 | *Editing text* | Words, when, position, size, color, animation. In the preview, text can be dragged; nine targets appear while dragging. |
 | *Order warning* | The message sits on the effect that causes it. The mockup shows only the within-one-list case. |
 | *Whole clip* | Shape, then music, logo, fade out. |
-| *Clip preview* | The joined clip. The timeline shows finished time, with music where the overview was. *Start cut* and *End cut* are hidden. |
-| *Skipping frames* | "Preview is skipping frames. The saved video will be smooth." |
+| *Clip preview* | The joined clip. The timeline shows finished time, with music where the overview was. *Start cut* and *End cut* are hidden. A click on another cut chooses it and goes to that moment. Dragging a text shows its outline where it will land; a click chooses it, so that `Delete` removes it, and a double click edits its words. |
+| *Clip preview without a file or text* | "Missing here: badge.png, song.wav." or why a text can't be shown, with a link to it. Everything else is shown. |
+| *Skipping frames* | "Preview is skipping frames. The finished video will be smooth." |
 | *Noise not heard* | Said in three places: under the preview, in the effect, and before saving. |
 | *Several clips* | Clip menu: switch, new, rename, remove. Each clip has its own cuts and script. |
 | *Script* | Read-only, with the selected cut's lines highlighted, and *Copy*. |
@@ -216,7 +217,7 @@ Names in *italics* are entries in the mockup's menu.
 | *Offline* | Only the status changes, because everything still works. |
 | *Update ready* | Banner with *Reload*. Never reloads by itself. |
 
-Adding a visible effect in the recording view changes nothing in that picture, so the message line says "Zoom added. See it in the clip preview." with *Show it*. The view doesn't switch by itself, because someone marking several cuts would lose their place.
+Adding a visible effect in the recording view changes nothing in that picture, so the message line offers "Zoom added. *See it in the finished clip*". Effects on the sound don't offer it. The view doesn't switch by itself, because someone marking several cuts would lose their place.
 
 ## 10. Shortcuts
 
@@ -248,7 +249,10 @@ Rules the plan leaves open:
 - If the row with the focus goes away, the next row gets it, or the first *Add* button.
 - `Delete` removes a cut only while its row or its block has the focus, or right after choosing or marking it. After any work in the right panel, it removes nothing until a cut is chosen again.
 - A slider gives the arrows back once the mouse lets go of it.
-- `I` and `O` in the clip preview add nothing and offer to switch to the recording.
+- `I` and `O` in the clip preview change nothing and offer to switch to the recording. `[`, `]` and *Use now* work there while the playhead is in the chosen cut.
+- Every edit in the clip preview, undo included, keeps the cut and its recording time, not the clip time. If that moment is gone, the nearest one in the cut; if the cut is gone, the start of what took its place.
+- A warning goes with the next thing that works, such as play, step, jump or an edit. An *Undo* in a message is only there while it undoes what the message says.
+- In the clip preview, opening or changing an effect while paused goes to where it can be seen, unless it can be already. The open text is shown at rest.
 - `Ctrl+S` opens the export dialog with *Export zip* focused, so Enter finishes.
 - `Escape` closes a dialog or menu, leaves a field, or cancels a cut in progress.
 
@@ -315,7 +319,10 @@ Sentence case. Say what happened, then what to do. No exclamation marks and no c
 | `O` without `I` | Press I where the cut starts, then O where it ends. |
 | `O` before `I` | The end has to come after the start. Nothing was added. |
 | `I` or `O` in the preview | Switch to the recording to mark cuts. |
-| `P` without cuts | Mark a cut first. The preview plays your cuts, joined. |
+| `[` or `]` outside the chosen cut, in the preview | Go to a moment in cut 1 first. |
+| Preview didn't load | The finished clip can't be shown, because a part of the editor didn't load. *Try again* |
+| Page older than the app | There is a newer version of the editor. Reload the page to see the finished clip. Your work is saved. |
+| `P` without cuts | Mark a cut first. The finished clip is your cuts, joined. |
 | `T` without cuts | Mark a cut first, then add text to it. |
 | Bad time | Type a time like 31:09 or 31:09.5. |
 | Time past the end | The recording is 46:36.2 long. |
@@ -328,7 +335,7 @@ Sentence case. Say what happened, then what to do. No exclamation marks and no c
 | Missing | Can't find match.mkv. It may have been moved or renamed. Your 2 cuts are safe. Choose the file to carry on. |
 | Different file | Is this the same recording? If it's a different recording, your cuts will show the wrong moments. |
 | Second tab | This project is open in another tab. You can look, but not change it here. Close the other tab to edit. |
-| Preview is late | Preview is skipping frames. The saved video will be smooth. |
+| Preview is late | Preview is skipping frames. The finished video will be smooth. |
 | Reduce noise, in the effect | Not heard in this browser, and not in videos saved here. It works when you run the script from the zip. |
 | Reduce noise, before saving | The saved video won't have Reduce noise. To get it, export the zip and run its script. |
 | Over 10 minutes | This clip is 12:40 long. Videos saved here can be up to 10 minutes. Shorten it, or export the zip and run its script. |

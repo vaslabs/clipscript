@@ -2,13 +2,16 @@ import { signal, useSignalEffect } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Part } from '../model/project.ts'
 import { formatTime } from '../model/time.ts'
-import { duration, endHere, pause, playing, seek, time } from './player.ts'
+import { ClipTimeline } from './ClipTimeline.tsx'
+import { view as shows } from './finished.ts'
+import { duration, endHere, playing, seek, time } from './player.ts'
 import { clip, dragEdge, mark, pick, picks, readOnly, selected } from './studio.ts'
+import { pause } from './views.ts'
 
 const LENGTHS = [5, 10, 30, 60, 300, 900]
 const ROWS = 3
 const lengthName = (s: number) => s < 60 ? `${s} s` : `${Math.round(s / 60)} min`
-const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
+export const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
 
 /** What the close-up shows. */
 const view = signal({ start: 0, length: 30 })
@@ -39,7 +42,7 @@ function zoom(by: number): void {
 }
 
 /** Calls back with where the pointer is along an element, from 0 to 1, until it is let go. */
-function follow(event: PointerEvent, along: HTMLElement, move: (share: number) => void): void {
+export function follow(event: PointerEvent, along: HTMLElement, move: (share: number) => void): void {
   if (event.button !== 0) return
   event.preventDefault()
   const box = along.getBoundingClientRect()
@@ -57,8 +60,17 @@ function listen(report: (at: PointerEvent) => void, end = () => {}): void {
   addEventListener('pointercancel', stop, { signal: over.signal })
 }
 
+const onWheel = (event: WheelEvent) => {
+  event.preventDefault()
+  // All of the finished clip is always in view.
+  if (shows.value === 'clip') return
+  if (event.ctrlKey) zoom(event.deltaY > 0 ? 1 : -1)
+  else showFrom(view.value.start + (event.deltaY + event.deltaX) / 1000 * view.value.length)
+}
+
 export function Timeline() {
-  useEffect(() => { center() }, [])
+  const inClip = shows.value === 'clip'
+  useEffect(() => { if (!inClip) center() }, [inClip])
   // The close-up turns the page when the playhead leaves it.
   useSignalEffect(() => {
     const now = time.value
@@ -73,11 +85,6 @@ export function Timeline() {
     const part = clip.peek()?.parts.find((one) => one.id === id)
     if (part) reveal(part)
   })
-  const onWheel = (event: WheelEvent) => {
-    event.preventDefault()
-    if (event.ctrlKey) zoom(event.deltaY > 0 ? 1 : -1)
-    else showFrom(view.value.start + (event.deltaY + event.deltaX) / 1000 * view.value.length)
-  }
   const lanes = useRef<HTMLElement>(null)
   useEffect(() => {
     const element = lanes.current!
@@ -91,6 +98,14 @@ export function Timeline() {
         const typing = document.activeElement
         if (typing instanceof HTMLInputElement) typing.blur()
       }}>
+      {inClip ? <ClipTimeline /> : <RecordingTimeline />}
+    </section>
+  )
+}
+
+function RecordingTimeline() {
+  return (
+    <>
       <div class="g">Whole recording</div>
       <Overview />
       <div class="g">
@@ -103,7 +118,7 @@ export function Timeline() {
       <Ruler />
       <div class="g">Cuts</div>
       <CloseUp />
-    </section>
+    </>
   )
 }
 
@@ -162,19 +177,27 @@ function Playhead() {
   return <div class="head" ref={head} />
 }
 
-function Ruler() {
-  const lane = useRef<HTMLDivElement>(null)
-  const { start, length } = view.value
+/** Times along a ruler, at most a dozen. */
+export function Marks({ start, length, end }: { start: number; length: number; end: number }) {
   const step = [0.5, 1, 2, 5, 10, 60, 120].find((one) => length / one <= 12) ?? 300
   const labels: number[] = []
-  const end = Math.min(start + length, duration.value)
   for (let i = Math.ceil(start / step); i * step <= end && i * step < start + length - step * 0.3; i++)
     labels.push(i * step)
   return (
-    <div class="lane ruler" ref={lane} onPointerDown={(event) => scrub(event, lane.current!)}>
+    <>
       {labels.map((at) => (
         <span key={at} style={{ left: `${(at - start) / length * 100}%` }}>{formatTime(at)}</span>
       ))}
+    </>
+  )
+}
+
+function Ruler() {
+  const lane = useRef<HTMLDivElement>(null)
+  const { start, length } = view.value
+  return (
+    <div class="lane ruler" ref={lane} onPointerDown={(event) => scrub(event, lane.current!)}>
+      <Marks start={start} length={length} end={Math.min(start + length, duration.value)} />
       <Playhead />
     </div>
   )

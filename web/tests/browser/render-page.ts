@@ -4,3 +4,4 @@ export { DrawingLost, NotReady, Painter, pictureOf } from '../../src/render/draw
 export { loadCaptionFont } from '../../src/render/effects.ts'
 export { planClip } from '../../src/render/plan.ts'
 export { openMusic, prepareSound, stereoOf } from '../../src/render/sound.ts'
+export { Preview } from '../../src/render/preview.ts'

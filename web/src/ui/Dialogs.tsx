@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { type Effect, ProjectError } from '../model/project.ts'
+import { type Media, ProjectError } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
 import { whyNoScript } from '../script/why.ts'
 import { missingIn } from './kept.ts'
-import { scriptOf, showSpot } from './panel.ts'
+import { scriptOf, showSpot, spotsOf } from './panel.ts'
 import { canStream, chooseTarget, download } from './files.ts'
 import { ShortcutList } from './Shortcuts.tsx'
 import {
@@ -80,6 +80,8 @@ function About() {
         <li><b>FFmpeg</b> is inside that encoder. LGPL-2.1 or later, unmodified, from commit
           60a2818f76dc. <Out to={FFMPEG}>Source</Out> · <Out to="licence-ffmpeg.txt">LGPL
           text</Out> · <Out to="licence-ffmpeg-notes.txt">FFmpeg's licence notes</Out></li>
+        <li><b>Montserrat</b> is the font of texts. SIL Open Font Licence
+          1.1. <Out to="licence-montserrat.txt">Licence</Out></li>
         <li><Out to="licences.txt">Licences of everything else inside</Out></li>
       </ul>
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>
@@ -154,14 +156,9 @@ function NoScript({ all }: { all: boolean }) {
 }
 
 /** Music and logos that can't go into the zip, because this browser doesn't have them. */
-function NotHere({ names }: { names: string[] }) {
-  const { clips, media } = project.value!
-  const isGone = (one: Effect) => 'mediaId' in one
-    && names.includes(media.find(({ id }) => id === one.mediaId)!.name)
-  const spots = clips.flatMap(({ id, parts, finish }) => [
-    ...parts.flatMap((part) => part.effects.filter(isGone)
-      .map((one) => ({ id, at: { partId: part.id, effectId: one.id } }))),
-    ...finish.filter(isGone).map((one) => ({ id, at: { effectId: one.id } }))])
+function NotHere({ files }: { files: Media[] }) {
+  const names = files.map((one) => one.name).toSorted()
+  const spots = spotsOf(project.value!.clips, files)
   const [first] = spots
   return (
     <p class="hint">Missing here, so not in the zip: {names.join(', ')}. {first && <button class="link"
@@ -240,7 +237,7 @@ function ExportZip() {
           : clips.length === 1 ? '1 clip, with its script' : `${clips.length} clips, each with its script`}
           {others.map((one) => <div key={one.id}>{one.name} ({sizeText(one.size)})</div>)}</dd>
       </dl>
-      {absent.length > 0 && <NotHere names={absent.map((one) => one.name).toSorted()} />}
+      {absent.length > 0 && <NotHere files={absent} />}
       <NoScript all={false} />
       {wordless > 0 && <p class="hint">{count(wordless, 'text')} {wordless === 1
         ? 'has no words and is left out.' : 'have no words and are left out.'}</p>}

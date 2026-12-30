@@ -179,7 +179,9 @@ header .name { font-weight: 600; font-size: var(--f-l); }
 .line { display: block; }
 .btn svg { width: 12px; height: 12px; }
 .plays { gap: 2px; }
-.marks { gap: 6px; }
+/* As wide as with all its buttons, so that the clocks stay where they are. */
+.marks { gap: 6px; min-width: 271px; justify-content: flex-end; }
+@media (max-width: 1180px) { .marks { min-width: 198px; } .marks:not(.alone) kbd { display: none; } }
 .clock b.none { font-size: 12px; color: var(--text-2); }
 .zoom { width: 24px; height: 24px; }
 .zoomed { min-width: 42px; text-align: center; }
@@ -205,6 +207,15 @@ dialog.dlg:not([open]) { display: none; }
 .card > p:empty { display: none; }
 .about { display: grid; gap: 10px; }
 h1:focus, h2:focus { outline: none; }
+
+.pic canvas:not(.still) { display: block; width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; touch-action: none; }
+/* Green is the finished clip, here as on its clock and its timeline. */
+.seg button.clipview[aria-pressed=true] { background: #1e3d2d; color: var(--clip); box-shadow: inset 0 0 0 1px var(--clip); }
+.targets { position: absolute; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 4px; pointer-events: none; }
+.targets i { border: 1px dashed #fff; border-radius: var(--r1); box-shadow: 0 0 0 1px #0008; }
+.targets i.on { border: 2px solid var(--accent); background: #7ab8ff40; }
+.targets b { position: absolute; border: 2px solid #fff; border-radius: var(--r1); box-shadow: 0 0 0 1px #0008; }
+.blk.music { background: #1e3d2d; border-color: var(--clip); justify-content: flex-start; padding: 0 6px; }
 
 /* Effects */
 .lbl { font-size: var(--f-s); color: var(--text-2); font-weight: 600; margin: 12px 0 6px; display: block; }
@@ -233,7 +244,6 @@ h1:focus, h2:focus { outline: none; }
 .f .span { gap: 4px; }
 .f .under { margin-top: 4px; }
 .f .lab .link { margin-left: -2px; }
-.soon { margin-top: 12px; }
 .f .link { font-size: var(--f-s); white-space: nowrap; }
 .pos { display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; }
 .pos button { height: 26px; border: 1px solid var(--edge); border-radius: var(--r1); background: var(--bg-0); display: grid; place-items: center; }

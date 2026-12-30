@@ -150,8 +150,10 @@ export function unload(): void {
   lost.value = null
   clearTimeout(watching)
   uncover()
-  reader.value?.close()
+  // Whoever uses it hears about it before it is closed.
+  const old = reader.value
   reader.value = null
+  old?.close()
   shape.value = null
   if (!video.src) return
   URL.revokeObjectURL(video.src)
@@ -168,9 +170,12 @@ function lastFrame(): number {
 }
 
 /** Where a cut ends if it ends now. On the last frame, that is the end of the recording. */
-export function endHere(): number {
-  return frameAt(time.value, rate()) >= lastFrame() ? duration.value : time.value
+export function endHere(at = time.value): number {
+  return frameAt(at, rate()) >= lastFrame() ? duration.value : at
 }
+
+/** Where the frame that is shown at a time begins. */
+export const frameStart = (at: number) => startOf(frameAt(at, rate()))
 
 /** The middle of a frame, by the player's clock: files store its start a little early or late. */
 function middleOf(frame: number): number {
@@ -205,6 +210,8 @@ function watch(): void {
     watch()
   }, TOO_LONG)
 }
+/** Finds out whether the file is still there, if others could not read it. */
+export const lookForFile = () => void checkFile()
 async function checkFile(broken = false): Promise<void> {
   const file = source
   if (!file || lost.value) return

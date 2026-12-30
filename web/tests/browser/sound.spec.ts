@@ -1,4 +1,5 @@
 /** Compares the sound made in Chrome with that of ./make-video.sh, from real files. */
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { Effect, Media, Part } from '../../src/model/project.ts'
@@ -234,3 +235,63 @@ for (const [kind, codec] of [['mkv', 'aac'], ['mp4', 'aac'], ['mkv', 'libopus']]
     expect(wrong).toEqual([])
   })
 }
+
+test('after many dropouts in a row, sound read from anywhere is where the file says', async ({ page }) => {
+  const path = join(folder.path, 'dropouts.mkv')
+  // 40 of 60 ms, a quarter of a second apart, in a tone that gets higher all the time.
+  run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=20',
+    '-f', 'lavfi', '-i', 'aevalsrc=0.5*sin(2*PI*t*(200+20*t)):s=48000:d=20',
+    '-af', "aselect='not(between(t,4,14)*lt(mod(t,0.25),0.06))'",
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', path])
+  const times = run('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'frame=pts_time,nb_samples',
+    '-of', 'csv=p=0', path]).toString().trim().split('\n').map((line) => line.split(',').map(Number))
+  const raw = run('ffmpeg', ['-v', 'error', '-i', path, '-vn', '-ac', '1', '-f', 'f32le', '-'])
+  const decoded = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length))
+  // What ffmpeg decodes, at the times in the file. Those are in whole milliseconds, so pieces that
+  // touch are put end to end, where all their times together say.
+  const truth = new Float32Array(20 * 48000)
+  let done = 0
+  for (let i = 0; i < times.length;) {
+    const starts: number[] = []
+    let length = 0
+    do {
+      starts.push(times[i]![0]! * 48000 - length)
+      length += times[i]![1]!
+      i++
+    } while (i < times.length && Math.abs(times[i]![0]! * 48000 - length - starts[0]!) < 96)
+    const at = Math.round(starts.reduce((sum, one) => sum + one, 0) / starts.length)
+    const skipped = Math.max(0, -at)
+    truth.set(decoded.subarray(done + skipped, done + Math.min(length, truth.length - at)), at + skipped)
+    done += length
+  }
+  expect(times.filter(([time], i) => i > 0 && time! - times[i - 1]![0]! > 0.04).length).toBeGreaterThan(30)
+  const expected = join(folder.path, 'dropouts.raw')
+  writeFileSync(expected, new Uint8Array(truth.buffer))
+  await openStudio(page, { dropouts: path, expected })
+  const result = await page.evaluate(async () => {
+    const { studio } = globalThis as unknown as { studio: Studio }
+    const file = await studio.Recording.open(await (await fetch('./dropouts')).blob())
+    const right = new Float32Array(await (await fetch('./expected')).arrayBuffer())
+    const wrong: string[] = []
+    let [count, furthest] = [0, 0]
+    for (let start = 3.5; start < 15; start += 0.037) {
+      const { left } = studio.stereoOf(await file.sound(start, start + 0.7))
+      const at = Math.round(start * 48000)
+      let [best, lag] = [Infinity, 0]
+      for (let shift = -72; shift <= 72; shift++) {
+        let [off, all] = [0, 0]
+        for (let i = 100; i < left.length - 100; i += 5) {
+          off += (left[i]! - right[at + i - shift]!) ** 2
+          all += right[at + i - shift]! ** 2
+        }
+        if (off / all < best) [best, lag] = [off / all, shift]
+      }
+      count++
+      furthest = Math.max(furthest, Math.abs(lag / 48))
+      if (best > 0.1 || Math.abs(lag) > 48) wrong.push(`${start.toFixed(2)}: ${lag} samples, ${best.toFixed(3)} left`)
+    }
+    return { wrong, count, furthest }
+  })
+  console.log(`dropouts: ${result.wrong.length} of ${result.count} starts wrong, at most ${result.furthest.toFixed(2)} ms off`)
+  expect(result.wrong).toEqual([])
+})

@@ -8,13 +8,16 @@ export const unstored = signal<ReadonlyMap<Id, File>>(new Map())
 /** Files that the project uses, but that are not in this browser. */
 export const missing = signal<ReadonlySet<Id>>(new Set())
 
+/** Files that are in this browser, but that it can't open, such as from a zip that others made. */
+export const broken = signal<ReadonlySet<Id>>(new Set())
+
 /** Remembers how storing a file went: `held` is the file if it couldn't be stored. */
 export function noteFile(id: Id, held?: File): void {
   const next = new Map(unstored.value)
   if (held) next.set(id, held)
   else next.delete(id)
   unstored.value = next
-  missing.value = new Set([...missing.value].filter((one) => one !== id))
+  for (const all of [missing, broken]) all.value = new Set([...all.value].filter((one) => one !== id))
 }
 
 const extras = ({ media }: Project) => media.filter((one) => one.kind !== 'recording')

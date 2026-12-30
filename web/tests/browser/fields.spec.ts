@@ -49,8 +49,8 @@ test('a click on the timeline leaves the time box, and the jump stays', async ({
   const there = await clock(page).inputValue()
   await press(page, 'i')
   await expect(page.getByRole('status')).toContainText(`Cut starts at ${there}`)
-  await page.locator('.pic').click()
-  await page.locator('.pic').click()
+  await page.locator('.pic:visible').click()
+  await page.locator('.pic:visible').click()
   expect(Number((await clock(page).inputValue()).split(':')[1])).toBeGreaterThan(5.9)
 })
 

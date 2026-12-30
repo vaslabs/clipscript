@@ -1,11 +1,12 @@
 import { signal } from '@preact/signals'
+import { view } from './finished.ts'
 import { letGo, pressedByKeys } from './focus.ts'
 import { addText } from './panel.ts'
-import { pause, seek, step, time, togglePlay } from './player.ts'
 import {
   dialog, endCut, forgetMark, isAboutCut, mark, moveCut, note, pickNext, project, redo, removeCut, retimeHere, say, screen,
   selected, selectedIndex, startCut, undo,
 } from './studio.ts'
+import { moveBy, pause, step, switchView, togglePlay } from './views.ts'
 
 type Shortcut = { keys: string[]; does: string; actions: Record<string, () => void> }
 
@@ -28,12 +29,13 @@ const GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
   { name: 'Move around', shortcuts: [
     { keys: ['Space'], does: 'Play or pause', actions: { ' ': togglePlay } },
     { keys: ['J', 'K', 'L'], does: 'Back 5 s, pause, forward 5 s', actions: {
-      j: () => seek(time.value - 5), k: pause, l: () => seek(time.value + 5) } },
+      j: () => moveBy(-5), k: pause, l: () => moveBy(5) } },
     { keys: ['←', '→'], does: 'One frame', actions: {
       ArrowLeft: () => step(-1), ArrowRight: () => step(1) } },
     { keys: ['Shift+←', 'Shift+→'], does: 'One second', actions: {
-      'Shift+ArrowLeft': () => seek(time.value - 1),
-      'Shift+ArrowRight': () => seek(time.value + 1) } },
+      'Shift+ArrowLeft': () => moveBy(-1),
+      'Shift+ArrowRight': () => moveBy(1) } },
+    { keys: ['P'], does: 'Recording or finished clip', actions: { p: switchView } },
   ] },
   { name: 'Cut', shortcuts: [
     { keys: ['I'], does: 'Start a cut', actions: { i: startCut } },
@@ -96,7 +98,7 @@ export function onKey(event: KeyboardEvent): void {
   if ((event.key === ' ' || event.key === 'Enter') && pressedByKeys(target)) return
   if (event.key === 'Escape') {
     if (note.value) note.value = null
-    else if (mark.value !== null) forgetMark()
+    else if (mark.value !== null && view.value === 'recording') forgetMark()
     return
   }
   if (lettersOff.value && /^[a-z[\]]$/.test(name)) return
@@ -107,7 +109,7 @@ export function onKey(event: KeyboardEvent): void {
   // and neither is Delete after work there, unless the cut itself has the focus.
   if (/^(Delete|Alt\+Arrow(Up|Down))$/.test(name) && target.closest('.right')
     || name === 'Delete' && !isAboutCut() && !target.closest('.cut, .blk')) {
-    return say(`Nothing was ${name === 'Delete' ? 'removed' : 'moved'}. Choose the cut on the left first.`)
+    return say(`Nothing was ${name === 'Delete' ? 'removed' : 'moved'}. Choose the cut on the left first.`, { bad: true })
   }
   // Holding a key repeats a movement, but never adds or removes more.
   if (event.repeat && !/Arrow|^[jl]$|^Ctrl\+(Shift\+)?z$/.test(name)) return

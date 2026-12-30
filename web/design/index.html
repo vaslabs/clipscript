@@ -418,11 +418,11 @@ function drawLeft() {
 }
 function drawStage() {
   const cv = S.view == "clip", m = S.mark != null;
-  $(".stage").innerHTML = `<div class="shead"><div class="seg" role="group" aria-label="What the picture shows"><button data-act="view:rec" data-key="vr" aria-pressed="${!cv}">Recording</button><button data-act="view:clip" data-key="vc" aria-pressed="${cv}">Clip preview <kbd>P</kbd></button></div>
+  $(".stage").innerHTML = `<div class="shead"><div class="seg" role="group" aria-label="What the picture shows"><button data-act="view:rec" data-key="vr" aria-pressed="${!cv}">Recording</button><button data-act="view:clip" data-key="vc" aria-pressed="${cv}">Finished clip <kbd>P</kbd></button></div>
     <span class="small dim ell">${cv ? "What will be saved" : "match.mkv, 1920×1080, 60 fps"}</span></div>
-  <div class="pic"><canvas id="pic" width="960" height="540" role="img" aria-label="${cv ? "Clip preview" : "Recording"}"></canvas></div><div class="say" id="say"></div>
+  <div class="pic"><canvas id="pic" width="960" height="540" role="img" aria-label="${cv ? "Finished clip" : "Recording"}"></canvas></div><div class="say" id="say"></div>
   <div class="bar"><div class="row" style="gap:2px"><button class="ico" data-act="step:-1" title="Back one frame (←)" aria-label="Back one frame">${I.prev}</button><button class="ico play" data-act="play" data-key="play" title="Play or pause (Space)" aria-label="${S.playing ? "Pause" : "Play"}">${S.playing ? I.pause : I.play}</button><button class="ico" data-act="step:1" title="Forward one frame (→)" aria-label="Forward one frame">${I.next}</button></div>
-  <div class="clocks"><label class="clock"><span>${cv ? "Finished clip" : "Recording"}</span><input class="field ${cv ? "clipc" : ""}" id="now" title="Type a time, like 31:09 or 3109" aria-label="${cv ? "Finished clip" : "Recording"} time. Type to jump" autocomplete="off"></label><div class="clock"><span id="olab"></span><b id="other"></b></div></div>
+  <div class="clocks"><label class="clock"><span>${cv ? "In the clip" : "Recording"}</span><input class="field ${cv ? "clipc" : ""}" id="now" title="Type a time, like 31:09 or 3109" aria-label="${cv ? "Finished clip" : "Recording"} time. Type to jump" autocomplete="off"></label><div class="clock"><span id="olab"></span><b id="other"></b></div></div>
   <div class="row" style="gap:6px">${cv ? "" : `<button class="btn ${m ? "on" : ""}" data-act="in" ${dis()} title="Start a cut at this moment">${m ? "Move start" : "Start cut"} <kbd>I</kbd></button><button class="btn ${m ? "main" : ""}" data-act="out" ${dis()} title="End the cut here and add it">End cut <kbd>O</kbd></button>`}<button class="btn" data-act="text" ${dis()} ${parts().length ? "" : "disabled"} title="Add text at this moment">Text <kbd>T</kbd></button></div></div>`;
   tick(); drawSay();
 }
@@ -524,7 +524,7 @@ function tick() {                     // everything that moves with the playhead
   const cv = S.view == "clip", now = $("#now"); if (!now) return;
   if (document.activeElement != now) now.value = tt(cv ? S.ct : S.t, 1);
   if (cv) { const r = toRec(S.ct); $("#olab").textContent = "Recording"; $("#other").textContent = r ? tt(r.t, 1) : "–"; }
-  else { const r = toClip(S.t); $("#olab").textContent = "Finished clip"; $("#other").textContent = r ? tt(r.ct, 1) : "not in a cut"; $("#other").className = r ? "clipc" : "dim"; $("#other").style.fontSize = r ? "" : "12px"; }
+  else { const r = toClip(S.t); $("#olab").textContent = "In the clip"; $("#other").textContent = r ? tt(r.ct, 1) : "not in a cut"; $("#other").className = r ? "clipc" : "dim"; $("#other").style.fontSize = r ? "" : "12px"; }
   const a = cv ? 0 : S.w0, w = cv ? Math.max(clen(), 1) : S.win;
   $$("[data-lane=zoom] .head").forEach(h => { const x = ((cv ? S.ct : S.t) - a) / w * 100; h.style.left = x + "%"; h.hidden = x < 0 || x > 100; });
   const o = $("[data-lane=ov] .head"); if (o) o.style.left = S.t / DUR * 100 + "%";
@@ -547,7 +547,7 @@ const SCREENS = {
   different: () => `<div class="card panelbox"><h1>Is this the same recording?</h1><dl class="facts num"><dt></dt><dd class="dim">Before &nbsp;→&nbsp; Now</dd><dt>Name</dt><dd>match.mkv → match-2.mkv</dd><dt>Size</dt><dd>520 MB → 498 MB</dd></dl><p>If it's a different recording, your cuts will show the wrong moments.</p><div class="row"><button class="btn main">Choose another file</button><button class="btn" data-act="go:Cuts and effects">Use this one anyway</button></div></div>`,
   cantplay: () => `<div class="card panelbox"><h1>This browser can't play this file</h1><p>Make a copy it can play. In a terminal, run:</p><div class="cmd">ffmpeg -i "in.mkv" -c copy out.mp4</div><div class="row"><button class="btn main">Copy command</button><button class="btn" data-act="go:First visit">Choose another file</button></div></div>`,
 };
-const KEYS = [["Move around", [["Play or pause", "Space"], ["Back 5 s, pause, forward 5 s", "J K L"], ["One frame", "← →"], ["One second", "Shift+← Shift+→"]]], ["Cut", [["Start a cut", "I"], ["End it and add it", "O"], ["Start or end the chosen cut here", "[ ]"], ["Choose a cut", "↑ ↓"], ["Move it", "Alt+↑ Alt+↓"], ["Remove it", "Delete"]]], ["Text and preview", [["Add text here", "T"], ["Recording or clip preview", "P"]]], ["Project", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Shift+Z"], ["Export zip", "Ctrl+S"], ["This list", "?"]]]];
+const KEYS = [["Move around", [["Play or pause", "Space"], ["Back 5 s, pause, forward 5 s", "J K L"], ["One frame", "← →"], ["One second", "Shift+← Shift+→"]]], ["Cut", [["Start a cut", "I"], ["End it and add it", "O"], ["Start or end the chosen cut here", "[ ]"], ["Choose a cut", "↑ ↓"], ["Move it", "Alt+↑ Alt+↓"], ["Remove it", "Delete"]]], ["Text and preview", [["Add text here", "T"], ["Recording or finished clip", "P"]]], ["Project", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Shift+Z"], ["Export zip", "Ctrl+S"], ["This list", "?"]]]];
 const DLG = {
   keys: () => `<h2>Shortcuts</h2><div class="keys">${KEYS.map(([t, k]) => `<section><b>${t}</b>${k.map(([a, b]) => `<div><span>${a}</span><span style="white-space:nowrap">${b.split(" ").map(x => `<kbd>${x}</kbd>`).join(" ")}</span></div>`).join("")}</section>`).join("")}</div><p class="dim small">Everything here also works with the mouse. Shortcuts pause while you type.</p><div class="end"><button class="btn main" data-act="close">Close</button></div>`,
   save: () => { const dn = [...clip().finish, ...parts().flatMap(p => p.effects)].some(e => e.type == "denoise"), long = S.long; return `<h2>Save video</h2>${long ? `<div class="hint">This clip is 12:40 long. Videos saved here can be up to 10 minutes. Shorten it, or export the zip and run its script.</div>` : dn ? `<div class="hint">The saved video won't have Reduce noise. To get it, export the zip and run its script.</div>` : ""}<dl class="facts"><dt><label for="fn">File name</label></dt><dd class="row"><input class="field grow" id="fn" value="${esc(clip().name.toLowerCase().replace(/\W+/g, "-"))}">.mp4</dd><dt>Length</dt><dd class="num">${long ? "12:40" : tt(clen())}</dd><dt>Picture</dt><dd class="num">${shape() == "vertical" ? "1080×1920, vertical" : "1920×1080"}, 60 fps</dd><dt>File size</dt><dd class="num">about ${long ? "1.2 GB" : Math.max(1, Math.round(clen() * 12.2 / 8)) + " MB"}</dd></dl><div class="end"><button class="btn quiet" data-act="close">Cancel</button>${dn || long ? `<button class="btn" data-act="dlg:zip">Export zip instead</button>` : ""}<button class="btn main" data-act="dlg:progress" ${long ? "disabled" : ""}>Choose where to save</button></div>`; },
@@ -607,7 +607,7 @@ function add(type) {
   }
   edit(() => { insert(list(), e); S.open = e.id; }); S.tab = "effects"; render();
   const w = type == "text" && $("[data-key=words]"); if (w) w.focus();
-  if (S.view == "rec" && !SOUND.includes(type)) say(`${msg || FX[type].name + " added."} See it in the clip preview.`, "", ["Show it", "view:clip"]);
+  if (S.view == "rec" && !SOUND.includes(type)) say(`${msg || FX[type].name + " added."} See it in the finished clip.`, "", ["Show it", "view:clip"]);
 }
 function textHere() {
   if (!parts().length) return say("Mark a cut first, then add text to it.", "warn");

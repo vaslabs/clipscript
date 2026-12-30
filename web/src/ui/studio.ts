@@ -15,7 +15,9 @@ import {
 } from '../store/db.ts'
 import { saveProblem, Saver, type SaveState } from '../store/saver.ts'
 import { canRead, choose, type Chosen, download, isZip, reopen } from './files.ts'
+import * as finished from './finished.ts'
 import { findMissing, missing, unstored, unstoredIn } from './kept.ts'
+import type { Moment } from './moments.ts'
 import { textNews } from './news.ts'
 import * as player from './player.ts'
 import { refusal } from './reasons.ts'
@@ -41,7 +43,8 @@ export type Dialog =
   | { kind: 'import'; file: File }
   | { kind: 'delete'; project: ProjectSummary }
   | { kind: 'rename'; what: 'project' | 'clip' }
-export type Note = { text: string; bad?: boolean; undo?: boolean }
+/** `see` offers the other view. `undo` is the version that the message is about: only that is undone. */
+export type Note = { text: string; bad?: boolean; undo?: Project; see?: 'clip' | 'recording' }
 
 export const screen = signal<Screen>({ kind: 'starting' })
 export const dialog = signal<Dialog | null>(null)
@@ -77,12 +80,15 @@ export const cutCount = computed(() =>
   project.value?.clips.reduce((sum, one) => sum + one.parts.length, 0) ?? 0)
 
 let noteTimer: ReturnType<typeof setTimeout> | undefined
-export function say(text: string, more: Omit<Note, 'text'> = {}): void {
+/** `undo` offers to undo the last change, if that changed anything. */
+export function say(text: string, { undo: offers, ...more }: Omit<Note, 'text' | 'undo'> & { undo?: boolean } = {}): void {
   clearTimeout(noteTimer)
-  note.value = { text, ...more }
+  note.value = { text, ...more, ...(offers && changed && changed === project.value && { undo: changed }) }
   noteTimer = setTimeout(quiet, 10_000)
 }
 export function quiet(): void { note.value = null }
+/** A warning is over once something works. */
+export function warningDone(): void { if (note.value?.bad) quiet() }
 
 /** A sentence for people. Anything unexpected goes to the console too. */
 export function explain(error: unknown): string {
@@ -94,6 +100,8 @@ export function explain(error: unknown): string {
 // Changes
 
 let history = new History(newProject(''))
+/** What the last change made, or null if it changed nothing. */
+let changed: Project | null = null
 /** What was chosen in each version of the project, so that undo brings that back too. */
 const choices = new WeakMap<Project, { clip: Id; part: Id | null }>()
 export const saver = new Saver(saveProject, (state) => { saved.value = state })
@@ -119,15 +127,18 @@ type Change = (from: Project) => Project
 
 /** Applies a change, or gives the reason why it can't be made. */
 export function change(make: Change, field?: string): string | null {
+  changed = null
   if (readOnly.value) return LOOK_ONLY
   if (!project.value || dragging) return 'Nothing can be changed right now.'
   try {
     const next = forgetUnused(history.present, make(history.present))
+    warningDone()
     if (next === history.present) return null
     remember()
     history.push(next, field)
     show(next)
     saver.change(next)
+    changed = next
     return null
   } catch (error) { return explain(error) }
 }
@@ -232,8 +243,15 @@ export function behind(): boolean {
   return player.behind()
 }
 
+/** The finished clip has no moments outside its cuts, so marking stays with the recording. */
+function onlyInRecording(): boolean {
+  if (finished.view.value === 'recording') return false
+  say('Switch to the recording to mark cuts.', { bad: true, see: 'recording' })
+  return true
+}
+
 export function startCut(): void {
-  if (lookOnly() || behind()) return
+  if (lookOnly() || onlyInRecording() || behind()) return
   quiet()
   mark.value = player.time.value
 }
@@ -241,7 +259,7 @@ export function startCut(): void {
 export function forgetMark(): void { mark.value = null }
 
 export function endCut(): void {
-  if (lookOnly() || behind()) return
+  if (lookOnly() || onlyInRecording() || behind()) return
   const start = mark.value
   const end = player.endHere()
   if (start === null) return say('Press I where the cut starts, then O where it ends.', { bad: true })
@@ -268,7 +286,9 @@ export function pick(partId: Id): void {
     picks.value++
   })
   player.pause()
-  player.seekToCut(part.start)
+  if (finished.view.value === 'recording') return player.seekToCut(part.start)
+  finished.pause()
+  finished.goToMoment({ index: selectedIndex.value, at: part.start })
 }
 
 export function pickWhole(): void {
@@ -344,8 +364,16 @@ export function retime(edge: 'start' | 'end', to: number, where: string, id = se
 }
 
 export function retimeHere(edge: 'start' | 'end'): void {
-  if (behind()) return
-  retime(edge, edge === 'end' ? player.endHere() : player.time.value, 'here')
+  let at = player.time.value
+  if (finished.view.value === 'recording') {
+    if (behind()) return
+  } else if (selectedIndex.value >= 0) {
+    const moment = finished.moment()
+    if (moment?.index !== selectedIndex.value)
+      return say(`Go to a moment in cut ${selectedIndex.value + 1} first.`, { bad: true })
+    at = player.frameStart(moment.at)
+  }
+  retime(edge, edge === 'end' ? player.endHere(at) : at, 'here')
 }
 
 /**
@@ -357,6 +385,12 @@ export function cutAt(at: number): number {
   const chosen = parts[selectedIndex.value]
   return chosen && at >= chosen.start - 1e-6 && at <= chosen.end + 1e-6 ? selectedIndex.value
     : parts.findIndex((one) => at >= one.start - 1e-6 && at < one.end - 1e-6)
+}
+
+/** The moment on screen, and which cut it is in, or -1. */
+export function here(): Moment {
+  const shown = finished.view.value === 'clip' ? finished.moment() : null
+  return shown ?? { index: cutAt(player.time.value), at: player.time.value }
 }
 
 /** Where a moment of a cut is in the finished clip. */
@@ -417,7 +451,7 @@ export function wasExported(version: Project): void { exported = version }
 export const isExported = () => project.value !== null && project.value === exported
 
 /** What leaving would lose, because it isn't kept anywhere, or null. */
-async function wouldLose(): Promise<string | null> {
+export async function wouldLose(): Promise<string | null> {
   await saver.flush()
   if (isExported()) return null
   const [file] = unstoredIn(project.value)

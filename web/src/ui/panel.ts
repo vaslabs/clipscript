@@ -12,12 +12,13 @@ import { lengthAfter } from '../model/time.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../script/generate.ts'
 import { filesOf, saveFile } from '../store/db.ts'
 import { choose, type Chosen, mediaKind } from './files.ts'
+import * as finished from './finished.ts'
 import { noteFile, unstored } from './kept.ts'
 import { textNews } from './news.ts'
 import * as player from './player.ts'
 import { lostSides, shaped, type Shaping } from './shape.ts'
 import {
-  behind, change, clip, clipId, cutAt, edit, explain, inClip, leaveCut, lookOnly, note, openChosen, pick, project, quiet, say,
+  behind, change, clip, clipId, edit, explain, finishedTime, here, leaveCut, lookOnly, note, openChosen, pick, project, quiet, say,
   sayChanged, screen, selected, selectedIndex, WHOLE,
 } from './studio.ts'
 
@@ -47,15 +48,21 @@ const ROOM = 0.5
 /** Where on a place's own clock something new starts. */
 function momentIn(place: Place): { at: number; moved: boolean } {
   const { span, effects } = effectContext(project.value!, place)
-  const now = place.partId ? player.time.value : inClip(player.time.value) ?? -1
+  const { index, at } = here()
+  // In the finished clip, only the cut on screen counts, also if others show the same moment.
+  const elsewhere = finished.view.value === 'clip' && clip.value!.parts[index]?.id !== place.partId
+  const now = place.partId ? elsewhere ? -1 : at : index < 0 ? -1 : finishedTime(index, at)
   const left = lengthAfter(Math.max(0, span.end - now), effects ?? [])
   if (now >= span.start && now < span.end && left >= ROOM) return { at: now, moved: false }
   return { at: span.start, moved: now !== span.start }
 }
 
-/** `here`: text starts at this moment. Otherwise it lasts as long as the clip. */
+/** These change nothing that can be seen. */
+const SOUND = new Set<EffectType>(['denoise', 'volume', 'mute', 'music'])
+
+/** `fromNow`: text starts at this moment. Otherwise it lasts as long as the clip. */
 export function add(type: EffectType, place = chosenPlace(), file?: Media,
-  here = place.partId !== undefined): void {
+  fromNow = place.partId !== undefined): void {
   if (lookOnly()) return
   leaveCut()
   const { name, once } = stepOf(type)
@@ -65,7 +72,7 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
     openEffect.value = there.id
     return say(`${name} is here already.`)
   }
-  const timed = type === 'shake' || type === 'text' && here
+  const timed = type === 'shake' || type === 'text' && fromNow
   const { at, moved } = momentIn(place)
   const before = project.value!
   let id = ''
@@ -85,6 +92,7 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
     const where = place.partId ? 'cut' : 'clip'
     sayChanged(timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
       before, place.partId)
+    if (finished.view.value === 'recording' && !SOUND.has(type)) note.value = { ...note.value!, see: 'clip' }
   })
 }
 
@@ -95,9 +103,10 @@ export function addText(): void {
   if (!parts.length) return say('Mark a cut first, then add text to it.', { bad: true })
   if (behind()) return
   player.pause()
+  finished.pause()
   batch(() => {
     if (selected.value !== WHOLE) {
-      const part = parts[cutAt(player.time.value)] ?? parts[selectedIndex.value] ?? parts[0]!
+      const part = parts[here().index] ?? parts[selectedIndex.value] ?? parts[0]!
       selected.value = part.id
     }
     add('text', chosenPlace(), undefined, true)
@@ -213,10 +222,11 @@ export async function bringBack(gone: Media): Promise<string | null> {
     if (project.value?.id !== projectId) return null
     const problem = change((from) => swapped(from, gone, media))
     if (problem) return problem
+    const swap = project.value
     const { id } = mediaNamed(project.value, media.name)!
     await saveFile({ mediaId: id, projectId, file }).then(() => noteFile(id), () => noteFile(id, file))
     if (same) say(`${file.name} is here again.`)
-    else say(`${file.name} takes the place of ${gone.name}.`, { undo: true })
+    else say(`${file.name} takes the place of ${gone.name}.`, { undo: project.value === swap })
     sayUnstored({ ...media, id })
     return null
   } catch (error) { return explain(error) }
@@ -253,7 +263,8 @@ export function set(place: Place, id: Id, key: string, value: unknown): string |
     const trouble = key === 'size' && !effectTrouble(from, place, id) && effectTrouble(next, place, id)
     if (trouble) throw new EditError(trouble)
     return next
-  }, `${id}.${key}`)
+    // Moving a text to another place is a step of its own, however quick.
+  }, key === 'position' ? undefined : `${id}.${key}`)
   const news = problem || key !== 'factor' ? ''
     : textNews(before, project.value!, place.clipId, place.partId)
   if (news) say(`Speed changed.${news}`, { undo: true })
@@ -331,6 +342,29 @@ export function scriptOf(from: Project, id: Id): string | ScriptProblem {
   }
 }
 
+/** Where these files are used, from the first clip to the last. */
+export function spotsOf(clips: readonly Clip[], files: readonly Media[]) {
+  const uses = (one: Effect) => 'mediaId' in one && files.some(({ id }) => id === one.mediaId)
+  return clips.flatMap(({ id, parts, finish }) => [
+    ...parts.flatMap((part) => part.effects.filter(uses)
+      .map((one) => ({ id, at: { partId: part.id, effectId: one.id } }))),
+    ...finish.filter(uses).map((one) => ({ id, at: { effectId: one.id } }))])
+}
+
+/** Opens an effect of this clip, and what it belongs to, without moving the playhead. */
+export function openIn(id: Id): Place | null {
+  const { parts, finish } = clip.value!
+  const part = parts.find((one) => one.effects.some((effect) => effect.id === id))
+  if (!part && !finish.some((one) => one.id === id)) return null
+  leaveCut()
+  batch(() => {
+    selected.value = part?.id ?? WHOLE
+    tab.value = 'effects'
+    openEffect.value = id
+  })
+  return chosenPlace()
+}
+
 /** Opens what a problem is about. */
 export function showSpot(id: Id, at: NonNullable<ScriptProblem['at']>): void {
   batch(() => {
@@ -339,6 +373,7 @@ export function showSpot(id: Id, at: NonNullable<ScriptProblem['at']>): void {
     else selected.value = WHOLE
     tab.value = 'effects'
     if (!at.effectId) return
+    leaveCut()
     const type = effectsIn(clip.value!, chosenPlace()).find((one) => one.id === at.effectId)?.type
     openEffect.value = at.effectId
     if (type === 'text') typeInto.value = at.effectId

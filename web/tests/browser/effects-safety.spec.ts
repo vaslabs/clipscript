@@ -104,6 +104,24 @@ test('Delete removes a cut only right after choosing or marking it', async ({ pa
   await expect(cuts(page)).toHaveCount(0)
 })
 
+test('the tabs on the right are not about the cut either', async ({ page }) => {
+  await twoCuts(page)
+  for (const name of ['Script', 'Effects']) {
+    await cut(page, 1).click()
+    await page.getByRole('tab', { name }).click()
+    await press(page, 'Delete')
+    await expect(message(page)).toContainText('Nothing was removed.')
+    await expect(cuts(page)).toHaveCount(2)
+  }
+  // With the keyboard as well, wherever the focus is afterwards.
+  await cut(page, 1).click()
+  await page.getByRole('tab', { name: 'Effects' }).focus()
+  await press(page, 'ArrowRight')
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await press(page, 'Delete')
+  await expect(cuts(page)).toHaveCount(2)
+})
+
 /** The project can be stored, but files can't, as when a song is larger than what is left. */
 const noRoomForFiles = (page: Page) => page.addInitScript(() => {
   const put = IDBObjectStore.prototype.put
