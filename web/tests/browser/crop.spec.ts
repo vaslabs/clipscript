@@ -177,6 +177,79 @@ test('the whole clip can be cropped, and after a zoom the frame is in the finish
   await expect(frame(page)).toBeVisible()
 })
 
+const vertical = (page: Page) => panel(page).getByRole('radio', { name: 'Vertical', exact: true })
+
+test('a cropped clip made vertical still shows the same table', async ({ page }) => {
+  await chooseWhole(page)
+  await add(page, 'Crop')
+  await type(page, 'Width', '33.3')
+  await type(page, 'Height', '95')
+  await vertical(page).click()
+  await expect(message(page).first()).toContainText('Every cut is now vertical. Each now has the crop too.')
+  expect(await names(page)).toEqual([])
+  expect((await script(page)).match(/\(crop 0 0 0\.333 0\.95\)\s+\(vertical\)/g)).toHaveLength(2)
+  await press(page, 'p')
+  await expect(picture(page)).toBeVisible()
+  await expect.poll(async () => {
+    const { count, width, height } = await colored(page, RED)
+    return count > width * height * 0.98 && Math.abs(width / height - 9 / 16) < 0.02
+  }).toBe(true)
+  await undo(page)
+  expect(await names(page)).toEqual(['Crop'])
+  await expect(panel(page).getByRole('radio', { name: 'Original', exact: true }).first()).toHaveAttribute('aria-checked', 'true')
+})
+
+test('a crop of a vertical clip says that it is no longer vertical, and one click helps', async ({ page }) => {
+  await chooseWhole(page)
+  await vertical(page).click()
+  await add(page, 'Crop')
+  await expect(row(page, 'Crop').locator('.note')).toHaveCount(0)
+  await type(page, 'Height', '50')
+  await expect(row(page, 'Crop').locator('.note')).toContainText('Crop comes after Vertical, so the picture is no longer 9:16.')
+  await expect(vertical(page)).toHaveAttribute('aria-checked', 'false')
+  await panel(page).getByRole('button', { name: 'Make it vertical again' }).click()
+  await expect(message(page).first()).toContainText('Vertical again, after the crop.')
+  await expect(row(page, 'Crop').locator('.note')).toHaveCount(0)
+  expect(await names(page)).toEqual(['Crop', 'Vertical'])
+  await expect(vertical(page)).toHaveAttribute('aria-checked', 'true')
+  // The part was chosen on the vertical picture.
+  await panel(page).getByRole('radio', { name: 'Original', exact: true }).first().click()
+  await expect(message(page).first()).toContainText('The crop may now keep another part, so look at it.')
+})
+
+test('a crop just added to one cut does not offer to undo that of another', async ({ page }) => {
+  await add(page, 'Crop')
+  await type(page, 'Width', '33.3')
+  await page.getByRole('button', { name: /^Cut 1, / }).click()
+  await add(page, 'Crop')
+  await panel(page).getByRole('button', { name: 'Crop all cuts the same' }).click()
+  expect((await script(page)).match(/\(crop 0 0 0\.333 1\)/g)).toHaveLength(2)
+})
+
+test('a number that the shape does not allow is not left in its box', async ({ page }) => {
+  await add(page, 'Crop')
+  await panel(page).getByRole('radio', { name: '1:1', exact: true }).click()
+  const width = panel(page).getByLabel('Width', { exact: true })
+  const before = await width.inputValue()
+  await type(page, 'Width', '80')
+  await expect(size(page)).toHaveText('1080×1080')
+  await expect(width).toHaveValue(before)
+})
+
+test('with a shape, a corner follows the mouse and the keys in any direction', async ({ page }) => {
+  await add(page, 'Crop')
+  await panel(page).getByRole('radio', { name: '16:9', exact: true }).click()
+  await drag(page, [0.998, 0.998], [0.7, 0.998])
+  await expect.poll(async () => parseFloat((await numbers(page))[2]!)).toBeLessThan(80)
+  const [left, top, wide] = await numbers(page)
+  expect([left, top]).toEqual(['0%', '0%'])
+  await corner(page).focus()
+  await press(page, 'Shift+ArrowUp')
+  const now = await numbers(page)
+  expect(now.slice(0, 2)).toEqual(['0%', '0%'])
+  expect(parseFloat(now[2]!)).toBeCloseTo(parseFloat(wide!) - 10, 0)
+})
+
 test('it is kept after a reload, and the zip has it', async ({ page }) => {
   await add(page, 'Crop')
   await drag(page, [0.01, 0.01], [0.33, 0.95])

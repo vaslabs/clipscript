@@ -142,6 +142,27 @@ test('a crop warns about text before it, unless it keeps everything', () => {
   expect(warn(words(), make('crop', { width: 0.5 }))).toBe('Crop also cuts into the text above it.')
 })
 
+test('a crop after vertical says that the picture is no longer 9:16', () => {
+  const [vertical, table] = [make('vertical'), make('crop', { id: 'c', width: 0.5 })]
+  const wrong = { text: 'Crop comes after Vertical, so the picture is no longer 9:16.', fix: 'vertical' }
+  const inCut = [vertical, table]
+  expect(orderWarning(clipWith(inCut), inCut, 1)).toEqual(wrong)
+  const finish = [table]
+  expect(orderWarning(both([vertical], [vertical], finish), finish, 0)).toEqual(wrong)
+  expect(orderWarning(both([vertical, words()], [vertical], finish), finish, 0)).toEqual(wrong)
+  expect(shapeOf(both([vertical], [vertical], finish))).toEqual({ shape: 'cropped' })
+  expect(shapeOf(both([vertical, table], [vertical]))).toEqual({ shape: 'cropped' })
+  // Right again, or never wrong.
+  const again = [table, vertical]
+  expect(orderWarning(both([vertical], [vertical], again), again, 0)).toBeNull()
+  expect(shapeOf(both([vertical], [vertical], again))).toEqual({ shape: 'vertical', picture: 'center' })
+  const alike = [make('crop', { width: 0.5, height: 0.5 })]
+  expect(orderWarning(both([vertical], [vertical], alike), alike, 0)).toBeNull()
+  expect(orderWarning(both([], [], finish), finish, 0)).toBeNull()
+  // Going into the cuts would be another part, so no fix is offered.
+  expect(orderWarning(both([words()], [], again), again, 1)).toEqual({ text: 'Vertical also shrinks or crops the text in your cuts.' })
+})
+
 test('text without words yet is no reason to warn', () => {
   const list = [text('t', '  '), make('vertical')]
   expect(orderWarning(clipWith(list), list, 1)).toBeNull()

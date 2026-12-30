@@ -1,6 +1,6 @@
 /** Choosing the part of the picture that a crop keeps. */
 import { batch, computed, signal } from '@preact/signals'
-import { changeEffect, cropAll, type Place } from '../model/edit.ts'
+import { changeEffect, cropAlike, type Place } from '../model/edit.ts'
 import {
   type Box, cropBox, cropsDiffer, drawnBox, type Grip, hasShape, isWhole, movedBox, ratioOf, resizedBox, shapedBox,
   type ShapeName, type Shares, sharesOf, type Size, sizeBefore, typedShares, WHOLE_PICTURE,
@@ -93,11 +93,14 @@ export function dragCrop(chosen: Chosen, hold: Hold) {
 export function nudge(chosen: Chosen, hold: Grip | 'all', across: number, down: number, far: boolean): void {
   const { place, crop, size } = chosen
   const by = (side: number) => Math.max(2, side / (far ? 10 : 100))
-  const [box, x, y] = [cropBox(crop, size), across * by(size.width), down * by(size.height)]
-  const ratio = ratioNow(chosen)
-  // One direction decides alone. The other one would hold a locked shape back.
-  const grip = hold !== 'all' && ratio !== null ? { across: x ? hold.across : 0, down: y ? hold.down : 0 } as Grip : hold
-  const next = grip === 'all' ? movedBox(box, x, y, size) : resizedBox(box, grip, x, y, size, ratio)
+  const [box, ratio] = [cropBox(crop, size), ratioNow(chosen)]
+  let [x, y] = [across * by(size.width), down * by(size.height)]
+  // In a locked shape the other direction follows, so that the opposite corner stays.
+  if (hold !== 'all' && ratio !== null) {
+    if (x) y = x * hold.across * hold.down / ratio
+    else x = y * hold.across * hold.down * ratio
+  }
+  const next = hold === 'all' ? movedBox(box, x, y, size) : resizedBox(box, hold, x, y, size, ratio)
   change(put(place, crop.id, sharesOf(next, size)), `${crop.id}.part`)
 }
 
@@ -140,17 +143,12 @@ export function done({ crop }: Chosen): void {
   })
 }
 
-/** The crop of the chosen cut, or else the first there is. */
-export function cropToCopy(): Crop | undefined {
-  const { parts } = clip.value!
-  const { partId } = chosenPlace()
-  return [...parts.filter(({ id }) => id === partId), ...parts].flatMap((part) => part.effects)
-    .find((one) => one.type === 'crop')
-}
+/** The project with every cut cropped the same, or null if that wouldn't make their shapes equal. */
+export const alike = computed(() => project.value && clip.value && !readOnly.value
+  ? cropAlike(project.value, clip.value.id, chosenPlace().partId) : null)
 
-export function cropOthers(crop: Crop): void {
+export function cropOthers(): void {
   const before = project.value!
-  if (edit((from) => cropAll(from, clip.value!.id, crop))) sayPart('Every cut now has the same crop.', before, {
-    clipId: clip.value!.id })
+  const { clipId, partId } = chosenPlace()
+  if (edit((from) => cropAlike(from, clipId, partId) ?? from)) sayPart('Every cut now has the same crop.', before, { clipId })
 }
-

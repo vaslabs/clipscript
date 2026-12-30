@@ -2,12 +2,13 @@
 import { batch, signal } from '@preact/signals'
 import {
   addEffect, addMedia, changeEffect, type EffectChanges, effectContext, EditError, mediaNamed,
-  moveEffect, type Place, removeEffect, sortEffects, updateMedia,
+  moveEffect, type Place, removeEffect, sortEffects, updateMedia, verticalAgain,
 } from '../model/edit.ts'
 import {
   type Clip, type Effect, type EffectType, type Id, type Media, newEffect, newId, type Position, type Project,
   type Range,
 } from '../model/project.ts'
+import { cropsOfVertical, isCropping } from '../model/picture.ts'
 import { bestPlace, stepOf, type Warning } from '../model/steps.ts'
 import { floorToMillisecond, formatTime, watchedAt } from '../model/time.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../script/generate.ts'
@@ -363,12 +364,21 @@ const SHAPED: Record<Shaping, string> = {
   center: 'Every cut now fills the screen.', blur: 'Every cut now shows the whole picture.',
 }
 
+/** What a change of the shape did to crops, or nothing. */
+function croppedNow(to: Shaping, before: Clip, after: Clip): string {
+  if (before.finish.some(isCropping) && !after.finish.some(isCropping)) return ' Each now has the crop too.'
+  const { parts, finish } = before
+  const wasVertical = parts.some(({ effects }) => effects.some(({ type }) => type === 'vertical'))
+  return to === 'original' && (cropsOfVertical(finish, wasVertical) || parts.some(({ effects }) => cropsOfVertical(effects)))
+    ? ' The crop may now keep another part, so look at it.' : ''
+}
+
 export function reshape(to: Shaping): void {
   const [from, before] = [project.value!, clip.value!]
   if (!edit((now) => shaped(now, before.id, to))) return
   const lost = clip.value!.parts.findIndex(({ id }) =>
     troubleIn(project.value!, clip.value!, id) === 'text' && !troubleIn(from, before, id))
-  say(SHAPED[to] + lostSides(before, clip.value!)
+  say(SHAPED[to] + croppedNow(to, before, clip.value!) + lostSides(before, clip.value!)
     + (lost < 0 ? '' : ` A text in cut ${lost + 1} no longer fits.`), { undo: true })
 }
 
@@ -376,6 +386,8 @@ export function fix(place: Place, effect: Effect, how: Warning['fix']): void {
   if (how === 'shape' && effect.type === 'vertical') {
     if (edit((from) => shaped(from, place.clipId, 'vertical')))
       say('Vertical is now in every cut, before its text.', { undo: true })
+  } else if (how === 'vertical') {
+    if (edit((from) => verticalAgain(from, place))) say('Vertical again, after the crop.', { undo: true })
   } else if (edit((from) => sortEffects(from, place))) say('Order fixed.', { undo: true })
 }
 

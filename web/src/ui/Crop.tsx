@@ -8,7 +8,7 @@ import type { Effect } from '../model/project.ts'
 import { limitProblem, type NumberField, readValue, shownValue } from '../model/steps.ts'
 import { effectTrouble } from '../script/generate.ts'
 import {
-  type Crop, cropOthers, cropToCopy, done, dragCrop, framed, framedId, type Hold, inRecording, keepWhole, nudge, setShape, shapeNow, typePart,
+  alike, type Crop, cropOthers, done, dragCrop, framed, framedId, type Hold, inRecording, keepWhole, nudge, setShape, shapeNow, typePart,
 } from './cropping.ts'
 import { Choice, Line } from './Fields.tsx'
 import { view } from './finished.ts'
@@ -181,7 +181,8 @@ function PartBox({ crop, of: key, label }: { crop: Crop; of: keyof Shares; label
           const wrong = value === null ? `Type a number, such as ${shown}.`
             : limitProblem(field, value) ?? (framed.value && typePart(framed.value, key, value))
           setProblem(wrong)
-          if (!wrong) box.current!.value = shownValue(field, value!)
+          // A shape or the edge may have allowed less.
+          if (!wrong) box.current!.value = shownValue(field, (framed.value?.crop ?? crop)[key])
         }} />
       {problem && <span id={id} class="wrong" role="alert">{problem}</span>}
     </label>
@@ -196,14 +197,13 @@ export function seeInClip(): void {
 
 /** Only if crops made cuts of different shapes. */
 export function OtherShapes() {
-  const crop = cropToCopy()
-  const differ = crop !== undefined && cropsDiffer(clip.value!, project.value!.media)
+  const differ = cropsDiffer(clip.value!, project.value!.media)
   const hint = useRef<HTMLParagraphElement>(null)
   // It appears below the settings that caused it.
   useLayoutEffect(() => { if (differ && framedId.value) hint.current!.scrollIntoView({ block: 'nearest' }) }, [differ])
   if (!differ) return null
   return (
     <p ref={hint} class="hint small">The first cut sets the shape of the clip. Cuts of another shape get black bars.
-      {!readOnly.value && <> <button class="link" onClick={() => cropOthers(crop)}>Crop all cuts the same</button></>}</p>
+      {alike.value && <> <button class="link" onClick={cropOthers}>Crop all cuts the same</button></>}</p>
   )
 }

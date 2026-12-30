@@ -43,6 +43,9 @@ export function cropProblem(crop: Shares, size: Size): string | null {
     : `only ${width}×${height} pixels are left, and it has to be at least ${SMALLEST_CROP}×${SMALLEST_CROP}`
 }
 
+/** A crop that takes something away. */
+export const isCropping = (effect: Effect): effect is Extract<Effect, { type: 'crop' }> =>
+  effect.type === 'crop' && !isWhole(effect)
 export const isWhole = ({ left, top, width, height }: Shares) =>
   left === 0 && top === 0 && width === 1 && height === 1
 
@@ -89,7 +92,10 @@ export function sizeBefore({ clips, media }: Project, place: { clipId: Id; partI
 /** Whether crops gave the cuts different shapes, so that some get black bars. */
 export function cropsDiffer({ parts }: Clip, media: readonly Media[]): boolean {
   if (!parts.some((part) => part.effects.some(({ type }) => type === 'crop'))) return false
-  const [first, ...others] = parts.map((part) => sizeOfCut(part, media))
+  return shapesDiffer(parts.map((part) => sizeOfCut(part, media)))
+}
+
+function shapesDiffer([first, ...others]: (Size | null)[]): boolean {
   return others.some((one) => {
     if (!first || !one) return false
     const scale = Math.min(first.width / one.width, first.height / one.height)
@@ -97,6 +103,34 @@ export function cropsDiffer({ parts }: Clip, media: readonly Media[]): boolean {
     return first.width - one.width * scale > 2 || first.height - one.height * scale > 2
   })
 }
+
+/** Whether these crops keep the same part if every cut has them, instead of the whole clip. */
+export function cutsCanTake({ parts }: Clip, crops: readonly Shares[], media: readonly Media[]): boolean {
+  const sizes = parts.map((part) => sizeOfCut(part, media))
+  if (sizes.includes(null))
+    return parts.every(({ mediaId, effects }) => mediaId === parts[0]!.mediaId && !effects.some(isCropping))
+  return !shapesDiffer(sizes) && sizes.every((size) => crops.every((crop) => {
+    if (cropProblem(crop, size!)) return false
+    size = cropBox(crop, size!)
+    return true
+  }))
+}
+
+export type Fit = Extract<Effect, { type: 'vertical' }>['fit']
+/** What is known of a picture without its recording: it is this size once it was made vertical. */
+export type Shaped = { fit: Fit; size: Size } | null
+
+/** The shape after some effects, following those of `from`. */
+export function shapeAfter(effects: readonly Effect[], from: Shaped = null): Shaped {
+  return effects.reduce<Shaped>((now, effect) => effect.type === 'vertical' ? { fit: effect.fit, size: VERTICAL }
+    : now && isCropping(effect) ? { ...now, size: cropBox(effect, now.size) } : now, from)
+}
+export const isUpright = ({ size }: NonNullable<Shaped>) => hasShape(size, VERTICAL.width / VERTICAL.height)
+
+/** How many effects belong to a crop of a vertical picture. On another picture it would keep another part. */
+export const cropsOfVertical = (effects: readonly Effect[], vertical = false): number =>
+  effects.findLastIndex((one, i) => isCropping(one)
+    && (vertical || effects.slice(0, i).some(({ type }) => type === 'vertical'))) + 1
 
 // The frame
 
@@ -183,10 +217,10 @@ export function resizedBox(box: Box, { across, down: up }: Grip, x: number, y: n
     const [top, height] = pulled(box.y, box.height, up, y, size.height)
     return { x: left, y: top, width, height }
   }
-  // The side that was pulled further decides.
-  const wide = across && box.width + across * x
-  const high = up && (box.height + up * y) * ratio
-  const next = sized(Math.max(wide, high), ratio, {
+  // A side decides alone. A corner goes to the place nearest to the mouse.
+  const wider = !up ? across * x : !across ? up * y * ratio
+    : (across * x * ratio + up * y) * ratio / (ratio * ratio + 1)
+  const next = sized(box.width + wider, ratio, {
     width: roomFor(box.x, box.width, across, size.width), height: roomFor(box.y, box.height, up, size.height),
   })
   return next ? { x: placeFor(box.x, box.width, across, next.width, size.width),
@@ -210,7 +244,9 @@ export function drawnBox(from: { x: number; y: number }, x: number, y: number, s
   const { width, height } = ratio !== null && sized(0, ratio, size) || { width: SMALLEST_CROP, height: SMALLEST_CROP }
   const seed: Box = { x: startAt(from.x, grip.across, width, size.width),
     y: startAt(from.y, grip.down, height, size.height), width, height }
-  return resizedBox(seed, grip, x - grip.across * width, y - grip.down * height, size, ratio)
+  if (ratio === null) return resizedBox(seed, grip, x - grip.across * width, y - grip.down * height, size, ratio)
+  const wide = Math.max(Math.abs(x), Math.abs(y) * ratio)
+  return resizedBox(seed, grip, grip.across * (wide - width), grip.down * (wide - width) / ratio, size, ratio)
 }
 
 /**

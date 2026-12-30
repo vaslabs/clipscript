@@ -2,8 +2,8 @@
  * Every effect, in the order that works best. The panel, the place of a new effect and the
  * warnings all come from this list, so an effect is described only here.
  */
-import type { Clip, Effect, EffectType, Media, Position } from './project.ts'
-import { isWhole } from './picture.ts'
+import type { Clip, Effect, EffectType, Media } from './project.ts'
+import { cropsOfVertical, type Fit, isCropping, isUpright, isWhole, type Shaped, shapeAfter } from './picture.ts'
 import { formatTime } from './time.ts'
 
 export type NumberField = {
@@ -234,12 +234,16 @@ export function bestPlace(effects: readonly Effect[], type: EffectType): number 
   return at < 0 ? effects.length : at
 }
 
+/** What a crop of a vertical picture needs stays before it. */
 export function inBestOrder(effects: readonly Effect[]): Effect[] {
-  return effects.toSorted((one, other) => rank(one.type) - rank(other.type))
+  const kept = cropsOfVertical(effects)
+  return [...effects.slice(0, kept),
+    ...effects.slice(kept).toSorted((one, other) => rank(one.type) - rank(other.type))]
 }
 
-/** `sort`: put the list in the best order. `shape`: put Vertical in every cut, before its text. */
-export type Warning = { text: string; fix?: 'sort' | 'shape' }
+/** `sort`: put the list in the best order. `shape`: put Vertical in every cut, before its text.
+ * `vertical`: make it vertical again. */
+export type Warning = { text: string; fix?: 'sort' | 'shape' | 'vertical' }
 
 const TOUCHES: Partial<Record<EffectType, { other: 'text' | 'music'; does: string }>> = {
   crop: { other: 'text', does: 'Crop also cuts into the text' },
@@ -279,36 +283,41 @@ export function orderWarning(clip: Clip, effects: readonly Effect[], index: numb
   const effect = effects[index]!
   const { type } = effect
   const above = effects.slice(0, index)
+  const sorting = inBestOrder(effects).some((one, i) => one !== effects[i]) ? { fix: 'sort' as const } : {}
+  if (isCropping(effect) && !effects.slice(index + 1).some((one) => one.type === 'vertical' || isCropping(one))) {
+    // The first cut sets the size.
+    const shape = shapeAfter(effects.slice(0, index + 1),
+      effects === clip.finish && clip.parts[0] ? shapeAfter(clip.parts[0].effects) : null)
+    if (shape && !isUpright(shape))
+      return { text: 'Crop comes after Vertical, so the picture is no longer 9:16.', fix: 'vertical' }
+  }
   const touches = TOUCHES[type]
   if (touches && !(effect.type === 'crop' && isWhole(effect))) {
     const { other, does } = touches
     const inCuts = effects === clip.finish
       && clip.parts.some((part) => part.effects.some(counts(other)))
     // Only moving it into the cuts helps, and that also puts it before this list's text.
-    if (type === 'vertical' && inCuts) return { text: `${does} in your cuts.`, fix: 'shape' }
-    if (above.some((one) => counts(other)(one) && meet(one, effect))) return { text: `${does} above it.`, fix: 'sort' }
+    if (type === 'vertical' && inCuts && !above.some(isCropping)) return { text: `${does} in your cuts.`, fix: 'shape' }
+    if (above.some((one) => counts(other)(one) && meet(one, effect))) return { text: `${does} above it.`, ...sorting }
     if (inCuts) return { text: `${does} in your cuts.` }
   }
   if (type !== 'fade-out' && above.some(counts('fade-out')))
     // A tape for a part of the time may be over by then.
-    return { text: !(type === 'vhs' && effect.range) && AFTER_FADE[type] || 'Fade out usually comes last.', fix: 'sort' }
+    return { text: !(type === 'vhs' && effect.range) && AFTER_FADE[type] || 'Fade out usually comes last.', ...sorting }
   return null
 }
 
 // Shape
 
-type Fit = 'blur' | Position
-/** `picture` is missing if the cuts differ: some filled, some with the whole picture. */
-export type Shape = { shape: 'original' | 'mixed' | 'vertical'; picture?: 'center' | 'blur' }
-
-const fitOf = (effects: readonly Effect[]): Fit | undefined =>
-  effects.find((one) => one.type === 'vertical')?.fit
+/** `cropped`: no longer 9:16. `picture` is missing if the cuts differ: some filled, some with the whole picture. */
+export type Shape = { shape: 'original' | 'mixed' | 'cropped' | 'vertical'; picture?: 'center' | 'blur' }
 
 export function shapeOf({ parts, finish }: Clip): Shape {
-  const whole = fitOf(finish)
-  const fits = whole ? [whole] : parts.map((part) => fitOf(part.effects))
-  if (fits.every((one) => one === undefined)) return { shape: 'original' }
-  if (fits.includes(undefined)) return { shape: 'mixed' }
-  const pictures = new Set(fits.map((one) => one === 'blur' ? 'blur' as const : 'center' as const))
+  const cuts: Shaped[] = parts.length ? parts.map((part) => shapeAfter(part.effects)) : [null]
+  const shapes = cuts.map((one) => shapeAfter(finish, one))
+  if (shapes.every((one) => one === null)) return { shape: 'original' }
+  if (shapes.some((one) => one && !isUpright(one))) return { shape: 'cropped' }
+  if (shapes.includes(null)) return { shape: 'mixed' }
+  const pictures = new Set(shapes.map((one) => one!.fit as Fit).map((one) => one === 'blur' ? 'blur' as const : 'center' as const))
   return pictures.size > 1 ? { shape: 'vertical' } : { shape: 'vertical', picture: [...pictures][0]! }
 }

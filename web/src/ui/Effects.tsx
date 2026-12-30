@@ -224,7 +224,8 @@ function Row({ place, effects, index, moveBy }: {
           {trouble && <span class="wrong">{trouble} </span>}
           {warning?.text}
           {warning?.fix && !readOnly.value && <> <button class="link"
-            onClick={() => fix(place, effect, warning.fix)}>Fix the order</button></>}
+            onClick={() => fix(place, effect, warning.fix)}>{
+              warning.fix === 'vertical' ? 'Make it vertical again' : 'Fix the order'}</button></>}
         </p>
       )}
       {open && <Fields effect={effect} place={place} />}
@@ -254,6 +255,7 @@ export function WholeClip({ of }: { of: Clip }) {
           <Choice label="Shape" value={shape} choose={(to) => reshape(to as 'vertical' | 'original')}
             options={[{ value: 'original', label: 'Original' }, { value: 'vertical', label: 'Vertical' }]} />
           {shape === 'mixed' && <span class="dim small"> Set per cut</span>}
+          {shape === 'cropped' && <span class="dim small"> Cropped</span>}
         </div>
       </div>
       {shape === 'vertical' && (

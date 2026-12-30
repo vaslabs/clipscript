@@ -144,6 +144,7 @@ People can still reorder freely. When the order is probably wrong, the row says 
 | vertical, shake or vhs after text | "Vertical also changes the text above it." |
 | mute or denoise after music | "Mute also affects the music above it." |
 | anything after fade-out | "Runs after the fade out, so the end won't be fully dark or silent." |
+| crop after vertical, unless it is 9:16 too | "Crop comes after Vertical, so the picture is no longer 9:16." *Make it vertical again* adds Vertical after the crop. |
 | crop after text, unless it keeps the whole picture | "Crop also cuts into the text above it." |
 | whole-clip vertical, with text in cuts | "Vertical also shrinks or crops the text in your cuts." *Fix the order* moves it into every cut. |
 
@@ -173,7 +174,8 @@ If cuts differ, *Shape* selects neither option and says "Set per cut".
 - **Where:** on the recording, if that is the picture being cropped. After a zoom or in a vertical clip it isn't, so the frame is only in the finished clip, and *Show it* leads there.
 - **Shape:** Free, Original, 9:16, 1:1, 4:5, 16:9. A shape stays while dragging, as near as even sizes allow. It isn't saved, only the part is.
 - **Keyboard:** Tab reaches the part and then its bottom right corner. Arrows move by 1%, with Shift by 10%. The numbers can be typed too.
-- **Different shapes:** the first cut sets the shape of the clip, and others get black bars. The panel says so, and *Crop all cuts the same* solves it.
+- **Different shapes:** the first cut sets the shape of the clip, and others get black bars. The panel says so, and offers *Crop all cuts the same* if that solves it. A new cut gets the crop that all others have.
+- **Then vertical:** a crop of the whole clip goes into the cuts, before Vertical, so that the same part stays. If the cuts can't take it, such as with different shapes, Vertical comes after the crop instead.
 
 ### Where new text goes
 

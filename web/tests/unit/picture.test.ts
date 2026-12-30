@@ -91,7 +91,13 @@ test('sides and corners follow the mouse', () => {
   expect(resizedBox(box, { across: 1, down: 0 }, 101, 50, HD, null)).toEqual({ ...box, width: 1062 })
   expect(resizedBox(box, { across: -1, down: -1 }, -100, 20, HD, null)).toEqual({ x: 380, y: 128, width: 1060, height: 844 })
   const square = { x: 480, y: 200, width: 400, height: 400 }
-  expect(resizedBox(square, { across: 1, down: 1 }, 100, 0, HD, 1)).toEqual({ x: 480, y: 200, width: 500, height: 500 })
+  expect(resizedBox(square, { across: 1, down: 1 }, 100, 100, HD, 1)).toEqual({ x: 480, y: 200, width: 500, height: 500 })
+  // The corner goes to the place nearest to the mouse.
+  expect(resizedBox(square, { across: 1, down: 1 }, 100, 0, HD, 1)).toEqual({ x: 480, y: 200, width: 450, height: 450 })
+  expect(resizedBox(square, { across: 1, down: 1 }, -100, 0, HD, 1)).toEqual({ x: 480, y: 200, width: 350, height: 350 })
+  expect(resizedBox(square, { across: -1, down: -1 }, 0, 100, HD, 1)).toEqual({ x: 530, y: 250, width: 350, height: 350 })
+  // A new frame reaches as far as the mouse did.
+  expect(drawnBox({ x: 100, y: 100 }, 400, 200, HD, 1)).toEqual({ x: 100, y: 100, width: 400, height: 400 })
   // The other side grows on both ends.
   expect(resizedBox(square, { across: 1, down: 0 }, 100, 0, HD, 1)).toEqual({ x: 480, y: 150, width: 500, height: 500 })
 })
