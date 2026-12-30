@@ -5,9 +5,11 @@ from pathlib import Path
 from advanced.layers import Layer
 from advanced.video import (Denoise, FadeOut, Filtered, Join, Music, Mute, Slow, Source, Text,
                             Trim, Vertical, Zoom)
-from pipeline.caption import OVERLAY, frame_at, frame_timing
-from pipeline.join import exact_picture, exact_sound, frame_counts, join_filters
+from pipeline.caption import OVERLAY, frame_timing
+from pipeline.join import (exact_picture, exact_sound, frame_at, frame_counts,
+                           join_filters)
 from pipeline.media import file_url
+from pipeline.recording import open_piece
 from pipeline.timeline import ScriptError
 
 VOICE_MODEL = (Path(__file__).resolve().parent.parent
@@ -33,6 +35,19 @@ def _crop(video, size, position):
     return (f"crop={w}:{h}:{round((video.width - w) * horizontal)}:"
             f"{round((video.height - h) * vertical)}")
 
+
+
+def _layout(video):
+    """Which channels a video's sound has, such as mono or stereo."""
+    made_by = video.made_by
+    if isinstance(made_by, Source):
+        return made_by.info.layout
+    if isinstance(made_by, Music):
+        return "stereo"
+    if isinstance(made_by, Join):
+        layouts = {_layout(part) for part in made_by.videos if part.has_audio}
+        return layouts.pop() if len(layouts) == 1 else "stereo"
+    return _layout(made_by.video)
 
 
 # How each kind of noise reduction is done, and how many seconds it delays the
@@ -81,9 +96,21 @@ class Graph:
     def _source(self, video, source):
         # Every use opens the recording again: sharing one input between uses
         # would make ffmpeg hold everything between them in memory.
-        index = self.input("-ss", f"{source.start:.6f}", "-t", f"{source.length:.6f}",
-                            "-i", file_url(source.path))
-        return f"{index}:v:0", f"{index}:a:0" if video.has_audio else None
+        piece = open_piece(source.path, source.info, source.start, source.length)
+        index = self.input(*piece.args)
+        picture, sound = f"{index}:v:0", None
+        if piece.picture:
+            picture = self.add([picture], piece.picture.removesuffix(","))
+        if video.has_audio and piece.sound is None:
+            sound = self._silence(source.info.layout, source.length)
+        elif video.has_audio:
+            sound = f"{index}:a:0"
+            if piece.sound:
+                sound = self.add([sound], piece.sound.removesuffix(","))
+        return picture, sound
+
+    def _silence(self, layout, length):
+        return self.add([], f"anullsrc=r=48000:cl={layout},atrim=end={length:.6f}")
 
     def _trim(self, video, trim):
         picture, sound = self.visit(trim.video)
@@ -114,7 +141,9 @@ class Graph:
                 tempos.append("atempo=0.5")
                 left /= 0.5
             tempos.append(f"atempo={left:.6f}")
-            sound = self.add([sound], f"{','.join(tempos)},apad,"
+            # From a very short sound atempo makes nothing, and apad would then never end.
+            longer = "apad=pad_dur=0.2," if slow.video.length < 0.2 else ""
+            sound = self.add([sound], f"{longer}{','.join(tempos)},apad,"
                                       f"atrim=end={video.length:.6f}")
         return picture, sound
 
@@ -218,6 +247,7 @@ class Graph:
         same = all((v.width, v.height, v.fps) == shape for v in join.videos)
         pictures, sounds = [], []
         counts = frame_counts([part.length for part in join.videos], video.fps)
+        layouts = {_layout(part) for part in join.videos if part.has_audio}
         for part, count in zip(join.videos, counts):
             picture, sound = self.visit(part)
             if same:
@@ -230,9 +260,13 @@ class Graph:
                                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
             pictures.append(self.add([picture], exact_picture(count, video.fps)))
             if video.has_audio:
-                sound = sound or self.add([], "anullsrc=r=48000:cl=stereo")
-                sounds.append(self.add([sound], exact_sound(count, video.fps)))
-        picture, sound = join_filters(len(counts))
+                exact = exact_sound(count, video.fps)
+                if not sound:
+                    sound = self._silence(_layout(video), part.length)
+                elif len(layouts) > 1 and _layout(part) == "mono":
+                    exact = f"pan=stereo|FL=FC|FR=FC,{exact}"  # see _music
+                sounds.append(self.add([sound], exact))
+        picture, sound = join_filters(len(counts), video.fps)
         return (self.add(pictures, picture),
                 self.add(sounds, sound) if video.has_audio else None)
 

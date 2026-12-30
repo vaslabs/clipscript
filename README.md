@@ -80,6 +80,7 @@ Only the time and the text are required:
 - A caption has to fit inside the part above it.
 - Captions shown at the same time need different positions, or they overlap.
 - Emoji aren't supported.
+- Phone videos work, upright ones too. If a recording is damaged, you'll get a warning with your video.
 - If a line has a mistake, you'll be told which one:
 
   ```

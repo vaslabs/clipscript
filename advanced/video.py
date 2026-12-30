@@ -1,8 +1,9 @@
 """Videos as immutable values: each records how it is made from others."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
+from pipeline.media import MediaInfo
 from pipeline.render import Sprite, layout
 from pipeline.timeline import END_TOLERANCE, Caption, ScriptError, show_time
 
@@ -21,6 +22,7 @@ class Source:
     path: Path
     start: float
     length: float
+    info: MediaInfo = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -133,7 +135,7 @@ def inside(video, wanted):
 
 def recording(path, info):
     return Video(info.width, info.height, info.fps, info.has_audio,
-                 0, info.duration, info.duration, Source(path, 0, info.duration))
+                 0, info.duration, info.duration, Source(path, 0, info.duration, info))
 
 
 def _watched(video, wanted):
@@ -164,7 +166,7 @@ def cut(video, wanted):
     if isinstance(video.made_by, Source):
         # Read less of the recording, instead of decoding it all and trimming.
         source = video.made_by
-        made_by = Source(source.path, round(source.start + start, 6), length)
+        made_by = replace(source, start=round(source.start + start, 6), length=length)
     else:
         made_by = Trim(video, start, length)
     return replace(video, start=span.start, end=span.end, length=length,
