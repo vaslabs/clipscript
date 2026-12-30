@@ -1,4 +1,5 @@
 """Videos as immutable values: each records how it is made from others."""
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
@@ -10,6 +11,7 @@ from pipeline.timeline import END_TOLERANCE, Caption, ScriptError, show_time
 MAX_PARTS = 100
 SLOWEST = 0.1
 CLOSEST = 10
+SMALLEST_CROP = 64  # pixels, each way
 VERTICAL_SIZE = 1080, 1920
 # Phone apps cover the top and bottom of vertical videos with their own buttons
 # and captions, so text stays out of these shares of the height.
@@ -59,6 +61,14 @@ class Zoom:
     amount: float
     position: tuple[str, str]
     when: Range | None = None  # on the clock; None is all of it
+
+
+@dataclass(frozen=True)
+class Crop:
+    """Keeps the part at these pixels, in the size of the video this makes."""
+    video: "Video"
+    x: int
+    y: int
 
 
 @dataclass(frozen=True)
@@ -182,6 +192,10 @@ def cut(video, wanted):
         if before.when and not when:
             return rest
         return zoom(rest, before.amount, before.position, when)
+    if isinstance(video.made_by, Crop):
+        before = cut(video.made_by.video, span)
+        return replace(before, width=video.width, height=video.height,
+                       made_by=replace(video.made_by, video=before))
     if isinstance(video.made_by, Vertical):
         return vertical(cut(video.made_by.video, span), video.made_by.fit)
     if isinstance(video.made_by, Filtered) and video.made_by.steady:
@@ -239,6 +253,33 @@ def zoom(video, amount, position=("center", "center"), when=None):
         raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
                           "2 makes everything twice as big")
     return replace(video, made_by=Zoom(video, amount, position, when))
+
+
+def _pixels(share, whole):
+    """The nearest even number of pixels; halfway goes up, unlike with round()."""
+    return 2 * math.floor(share * whole / 2 + 0.5)
+
+
+def crop(video, left, top, width, height):
+    """Keeps a part, given as shares of the picture.
+
+    web/ has to give the same pixels. Sizes don't depend on the place, so that parts
+    with equal shares can be joined as they are. Places are even too, because color
+    is stored for pairs of pixels.
+    """
+    for start, size, where, long, end in ((left, width, "left", "wide", "right"),
+                                          (top, height, "top", "high", "bottom")):
+        if start + size > 1 + 1e-9:  # sums of such numbers may be a hair too big
+            raise ScriptError(f"this part starts {start:g} from the {where} and is {size:g} "
+                              f"{long}, which goes past the {end} of the picture; together "
+                              "they can be at most 1")
+    w, h = _pixels(width, video.width), _pixels(height, video.height)
+    if min(w, h) < SMALLEST_CROP:
+        raise ScriptError(f"this keeps only {w}x{h} pixels of {video.width}x{video.height}; "
+                          f"it has to be at least {SMALLEST_CROP}x{SMALLEST_CROP}")
+    x = min(_pixels(left, video.width), video.width - w)
+    y = min(_pixels(top, video.height), video.height - h)
+    return replace(video, width=w, height=h, made_by=Crop(video, x, y))
 
 
 def mute(video, when=None):

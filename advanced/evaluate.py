@@ -237,6 +237,26 @@ def _zoom(call):
         raise LangError(str(error), call.args[1].pos) from None
 
 
+@step("crop", "(crop video 0.25 0.1 0.5 0.8)",
+      "Keeps only a part of the picture, and the video gets the shape of that part. The "
+      "numbers are its left, top, width and height, as shares of the picture from 0 to "
+      "1. It is for the whole video. Use it before text and vertical.")
+def _crop(call):
+    for arg in call.args:
+        if isinstance(arg.value, Range):
+            raise call.error("crop is for the whole video, because a video can't change its "
+                             "shape halfway; use zoom to show a part for some of the time", arg)
+    video, *shares = call.take(Video, float, float, float, float)
+    for share, arg in zip(shares, call.args[1:]):
+        if not 0 <= share <= 1:
+            raise call.wrong("the numbers go from 0 to 1, and 0.5 is half of the picture",
+                             arg.pos)
+    try:
+        return videos.crop(video, *shares)
+    except ScriptError as error:
+        raise call.error(str(error), call.args[1]) from None
+
+
 @step("vertical", "(vertical video :blur), where :blur may be a position such as :left, "
                   "or left out",
       "Makes it 1080x1920 for Reels: cropped towards a position, or :blur for the "

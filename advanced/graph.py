@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 
 from advanced.layers import Layer
-from advanced.video import (Denoise, FadeOut, Filtered, Join, Music, Mute, Slow, Source, Text,
-                            Trim, Vertical, Zoom)
+from advanced.video import (Crop, Denoise, FadeOut, Filtered, Join, Music, Mute, Slow, Source,
+                            Text, Trim, Vertical, Zoom)
 from pipeline.caption import OVERLAY, frame_timing
 from pipeline.join import (exact_picture, exact_sound, frame_at, frame_counts,
                            join_filters)
@@ -96,7 +96,7 @@ class Graph:
         """Returns the labels of the video's picture and sound (or None)."""
         draw = {Source: self._source, Trim: self._trim, Join: self._join,
                 Text: self._text, Slow: self._slow, Zoom: self._zoom,
-                Vertical: self._vertical,
+                Crop: self._cropped, Vertical: self._vertical,
                 Mute: self._mute, Denoise: self._denoise,
                 Music: self._music, FadeOut: self._fade_out,
                 Filtered: self._filtered}
@@ -210,6 +210,10 @@ class Graph:
         part = self.add([change(part)], f"aeval='val(ch)*{share}':c=same")
         whole = self.add([whole], f"aeval='val(ch)*(1-{share})':c=same")
         return self.add([whole, part], "amix=inputs=2:normalize=0")
+
+    def _cropped(self, video, crop):
+        picture, sound = self.visit(crop.video)
+        return self.add([picture], f"crop={video.width}:{video.height}:{crop.x}:{crop.y}"), sound
 
     def _vertical(self, video, vertical):
         before = vertical.video
