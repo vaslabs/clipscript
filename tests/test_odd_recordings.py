@@ -51,8 +51,10 @@ class OddRecordings(unittest.TestCase):
         return self.dir / name
 
     def leave_out(self, kept, name):
+        # With AAC sound, some versions of ffmpeg start the picture of an .mkv a little late.
+        sound = "pcm_s16le" if name.endswith(".mkv") else "copy"
         ffmpeg("-i", self.record("all.mp4"), "-vf", f"select='{kept}'", "-fps_mode", "vfr",
-               "-c:v", "libx264", "-crf", "4", "-c:a", "copy", self.dir / name)
+               "-c:v", "libx264", "-crf", "4", "-c:a", sound, self.dir / name)
 
     def make(self, script, name="clip.clj", *args):
         (self.dir / name).write_text(script)
