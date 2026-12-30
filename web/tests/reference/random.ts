@@ -3,6 +3,7 @@ import {
   addClip, addEffect, addPart, changeEffect, EditError, moveEffect, movePart, type Place,
   removeEffect, removePart, retimePart, setShape,
 } from '../../src/model/edit.ts'
+import { cropProblem, sizeBefore } from '../../src/model/picture.ts'
 import {
   ANIMATIONS, type Clip, DENOISE_MODES, type Effect, type EffectType, finishSpan, type Media,
   newClip, newEffect, newPart, newProject, POSITIONS, type Project, TEXT_SIZES,
@@ -108,9 +109,17 @@ export function randomProject(random: () => number, media: Media[]): Project {
     },
   ]
   project = addPart(project, clipId, anyPart())
+  /** Several crops of a small recording may leave less than the command line takes. */
+  const tooSmall = () => [undefined, ...clip().parts].some((part) => {
+    const where = { clipId, ...(part && { partId: part.id }) }
+    return effectsAt(where).some((one) =>
+      one.type === 'crop' && cropProblem(one, sizeBefore(project, where, one.id)!) !== null)
+  })
   for (let i = 0; i < 14; i++) {
+    const before = project
     try {
       pick(actions)()
+      if (tooSmall()) project = before
     } catch (error) {
       // Refused, as it would be on screen; the project is as it was.
       if (!(error instanceof EditError)) throw error

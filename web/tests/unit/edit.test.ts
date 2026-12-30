@@ -7,7 +7,7 @@ import {
 import { planClip } from '../../src/render/plan.ts'
 import { History } from '../../src/model/history.ts'
 import {
-  type Effect, MAX_PARTS, type Media, newClip, newEffect, newPart, parseProject, type Project,
+  type Effect, MAX_EFFECTS, MAX_PARTS, type Media, newClip, newEffect, newPart, parseProject, type Project,
 } from '../../src/model/project.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
@@ -320,6 +320,17 @@ describe('a crop of the whole clip, and then vertical', () => {
     expect(typesIn(addPart(cutsAnd([[crop('a')], []], []), 'goal', newPart('match', 1, 2)))[2]).toEqual([])
     expect(typesIn(addPart(cutsAnd([[crop('a')], [crop('b', { left: 0.1 })]], []), 'goal', newPart('match', 1, 2)))[2]).toEqual([])
     expect(typesIn(addPart(alike, 'goal', part('own', 1, 2, [crop('x', { left: 0.5 })])))[2]).toEqual(['crop', 'vertical'])
+  })
+  test('a new cut does without a crop that would leave too little of it', () => {
+    const project = cutsAnd([[crop('a', { width: 0.1 })]], [], withOther(320, 180))
+    expect(typesIn(addPart(project, 'goal', newPart('other', 1, 2)))[1]).toEqual([])
+    expect(typesIn(addPart(project, 'goal', newPart('match', 1, 2)))[1]).toEqual(['crop'])
+  })
+  test('cuts that are full do not take it', () => {
+    const full: Effect[] = Array.from({ length: MAX_EFFECTS - 1 }, (_, i) => ({ id: `v${i}`, type: 'volume', amount: 1 }))
+    const next = setShape(cutsAnd([full], [crop('c')]), 'goal', 'center')
+    expect(typesIn(next)[1]).toEqual(['crop', 'vertical'])
+    expect(parseProject(next)).toEqual(next)
   })
   test('of another size but the same shape, cuts take it too', () => {
     expect(typesIn(setShape(cutsAnd([[], []], [crop('c')], withOther(1280, 720)), 'goal', 'center')))

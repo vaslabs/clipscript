@@ -8,7 +8,7 @@
  */
 import {
   type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
-  finishSpan, fitEffects, type Id, lengthened, MAX_PARTS, type Media, mediaProblem, newId,
+  finishSpan, fitEffects, type Id, lengthened, MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId,
   type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
 import { cropsDiffer, cropShares, cropsOfVertical, cutsCanTake, isCropping, shapeAfter } from './picture.ts'
@@ -110,8 +110,9 @@ export function addPart(project: Project, clipId: Id, part: Part, at?: number): 
   if (clip.parts.length >= MAX_PARTS)
     throw new EditError(TOO_MANY_PARTS)
   const last = clip.parts.at(-1)?.effects.find(isVertical)
-  const cropped = part.effects.some(isCrop) ? part.effects
-    : part.effects.toSpliced(bestPlace(part.effects, 'crop'), 0, ...copied(sharedCrops(clip)))
+  const crops = sharedCrops(clip)
+  const cropped = part.effects.some(isCrop) || !cutsCanTake({ ...clip, parts: [part] }, crops, project.media)
+    ? part.effects : part.effects.toSpliced(bestPlace(part.effects, 'crop'), 0, ...copied(crops))
   const shaped = { ...part, effects: last && !part.effects.some(isVertical) ? withShape(cropped, last.fit) : cropped }
   const tidy = tidyPart(shaped, project.media)
   return withClip(project, { ...clip, parts: inserted(clip.parts, tidy, at) })
@@ -190,7 +191,8 @@ const CUT_BY_CROP: readonly EffectType[] = [...MOVES, 'vhs', 'logo', 'text']
 function withCropsInCuts(clip: Clip, media: readonly Media[]): Clip | null {
   const crops = clip.finish.filter(isCropping)
   const before = clip.finish.slice(0, clip.finish.findLastIndex(isCropping))
-  if (before.some(({ type }) => CUT_BY_CROP.includes(type)) || clip.parts.some((part) => part.effects.some(isVertical))
+  if (before.some(({ type }) => CUT_BY_CROP.includes(type)) || clip.parts.some((part) => part.effects.some(isVertical)
+        || part.effects.length + crops.length >= MAX_EFFECTS)
       || !cutsCanTake(clip, crops, media)) return null
   const parts = clip.parts.map((part) => {
     const after = part.effects.findLastIndex((one) => one.type === 'zoom' || isCropping(one)) + 1
