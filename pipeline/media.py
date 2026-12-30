@@ -172,9 +172,9 @@ def check_output(output, *inputs):
 
 
 # What ffmpeg says when stored pictures or sounds make no sense. It goes on regardless.
-DAMAGE = re.compile(rb"^\[in#|error while decoding|Error submitting packet to decoder|"
-                    rb"Error splitting the input into NAL|Invalid NAL unit size|"
-                    rb"decode of .* failed|corrupt", re.IGNORECASE)
+DAMAGE = re.compile(rb"^\[(in#|matroska,webm|mov,mp4)|error while decoding|"
+                    rb"Error submitting packet to decoder|Error splitting the input into NAL|"
+                    rb"Invalid NAL unit size|decode of .* failed|corrupt", re.IGNORECASE)
 
 
 def _pass_on(messages, damage):
