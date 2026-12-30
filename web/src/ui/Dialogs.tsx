@@ -4,17 +4,19 @@ import { type Media, ProjectError } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
 import { whyNoScript } from '../script/why.ts'
-import { missingIn } from './kept.ts'
+import { openExtra } from './extras.ts'
+import { broken, listed, missingIn } from './kept.ts'
 import { scriptOf, showSpot, spotsOf } from './panel.ts'
-import { download } from './files.ts'
+import { SaveVideo } from './SaveVideo.tsx'
+import { type Draft, freeRoom, type Handed, handOver, newDraft } from './handover.ts'
 import { ShortcutList } from './Shortcuts.tsx'
 import {
-  chooseFile, clip, deleteForGood, dialog, explain, fileFor, note, openImported, project, quiet, rename,
-  say, unreadable, wasExported,
+  chooseFile, clip, cutCount, deleteForGood, dialog, explain, fileFor, note, openImported, project, quiet, rename,
+  say, sayHanded, unreadable, wasExported,
 } from './studio.ts'
 import { count, sizeText } from './words.ts'
 
-const close = () => { dialog.value = null }
+export const close = () => { dialog.value = null }
 
 export function Dialogs() {
   const now = dialog.value
@@ -29,13 +31,14 @@ export function Dialogs() {
     case 'about': return <About />
     case 'rename': return <Rename what={now.what} />
     case 'export': return <ExportZip />
+    case 'save': return <SaveVideo />
     case 'delete': return <Delete project={now.project} />
     case 'import': return <ImportZip key={now.file.name} file={now.file} />
   }
 }
 
 /** The browser's own dialog keeps the focus inside, and gives it back at the end. */
-function Box({ title, wide, onCancel = close, children }:
+export function Box({ title, wide, onCancel = close, children }:
   { title: string; wide?: boolean; onCancel?: () => void; children: ComponentChildren }) {
   const box = useRef<HTMLDialogElement>(null)
   // Before the next key press, so that Ctrl+S and a quick Enter work.
@@ -129,7 +132,7 @@ function Delete({ project: { id, name, cuts, damaged } }: { project: ProjectSumm
 }
 
 /** What went wrong, where a dialog covers the usual line for it. */
-function Problem({ text }: { text?: string | null }) {
+export function Problem({ text }: { text?: string | null }) {
   return <div role="alert">{text && <p class="hint bad">{text}</p>}</div>
 }
 
@@ -156,12 +159,20 @@ function NoScript({ all }: { all: boolean }) {
 }
 
 /** Music and logos that can't go into the zip, because this browser doesn't have them. */
-function NotHere({ files }: { files: Media[] }) {
-  const names = files.map((one) => one.name).toSorted()
+/** Says no more than is known: the browser may have blocked or cancelled it. */
+export function InDownloads({ handed }: { handed: Handed }) {
+  useEffect(() => handed.letGo, [handed])
+  return (
+    <p>{handed.name} is in your browser's downloads. <button class="link"
+      onClick={handed.again}>Download again</button></p>
+  )
+}
+
+function NotHere({ files, text }: { files: Media[]; text: string }) {
   const spots = spotsOf(project.value!.clips, files)
   const [first] = spots
   return (
-    <p class="hint">Missing here, so not in the zip: {names.join(', ')}. {first && <button class="link"
+    <p class="hint">{text} {first && <button class="link"
       onClick={() => { close(); showSpot(first.id, first.at) }}>
       {spots.length === 1 ? 'Show it' : 'Show the first'}</button>}</p>
   )
@@ -171,33 +182,51 @@ function ExportZip() {
   const { media, clips } = project.value!
   const recording = media.find((one) => one.kind === 'recording')
   const absent = missingIn(project.value!)
-  const others = media.filter((one) => one.kind !== 'recording' && !absent.includes(one))
+  const extras = media.filter((one) => one.kind !== 'recording')
+  const unread = extras.filter((one) => !absent.includes(one) && broken.value.has(one.id))
+  const others = extras.filter((one) => !absent.includes(one) && !unread.includes(one))
+  useEffect(() => {
+    // Without that part of the editor, it isn't known. Exporting works all the same.
+    if (others.length) import('./engine.ts').then(({ openMusic }) =>
+      Promise.all(others.map((one) => openExtra(one, openMusic)))).catch((error: unknown) => console.warn(error))
+  }, [])
   const [include, setInclude] = useState(false)
   const [share, setShare] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const cancel = useRef(new AbortController())
-  const [done, setDone] = useState<(ExportResult & { name: string }) | null>(null)
+  const [done, setDone] = useState<(ExportResult & { handed: Handed }) | null>(null)
+  const started = useRef(false)
 
   const start = async () => {
+    // A second Enter comes before the button is off.
+    if (started.current) return
+    started.current = true
     setProblem(null)
+    setShare(0)
     cancel.current = new AbortController()
     const { signal } = cancel.current
     const current = project.value!
+    let draft: Draft | null = null
     try {
       const { exportZip, safeName } = await import('../store/zip.ts')
-      const name = `${safeName(current.name)}.zip`
-      setShare(0)
+      const needed = [...others, ...(include && recording ? [recording] : [])]
+        .reduce((sum, one) => sum + one.size, 0)
+      const free = await freeRoom()
+      if (free !== null && free < needed) throw new DOMException('too little room', 'QuotaExceededError')
+      draft = await newDraft('.zip')
       const result = await exportZip(current, fileFor, {
         includeRecording: include, onProgress: setShare, signal,
+        ...(draft && { writable: await draft.handle.createWritable() }),
       })
       wasExported(current)
-      download(result.blob!, name)
-      if (result.skipped.length || result.missing.length) setDone({ ...result, name })
+      const handed = handOver(result.blob ?? await draft!.handle.getFile(), `${safeName(current.name)}.zip`, draft)
+      if (result.skipped.length || result.missing.length) setDone({ ...result, handed })
       else {
         close()
-        say(`Exported ${name}.`)
+        sayHanded(handed)
       }
     } catch (error) {
+      await draft?.discard()
       if (signal.aborted) {
         close()
         say('Stopped. No zip was saved.')
@@ -207,11 +236,13 @@ function ExportZip() {
       setProblem(gone ? `${gone} was changed, moved or deleted after you opened it, so no zip was`
         + ' saved. Choose it again, or export without it.' : zipProblem(error))
     }
+    started.current = false
     setShare(null)
   }
 
   if (done) return (
-    <Box title={`Exported ${done.name}`}>
+    <Box title="The zip is ready">
+      <InDownloads handed={done.handed} />
       {done.missing.length > 0 && <p class="hint">Not inside, because the browser couldn't read
         them: {done.missing.map((one) => one.name).join(', ')}.</p>}
       {done.skipped.length > 0 && <NoScript all />}
@@ -226,14 +257,19 @@ function ExportZip() {
   const stop = () => { if (busy) cancel.current.abort(); else close() }
   return (
     <Box title="Export zip" onCancel={stop}>
-      <p>Keeps the whole project in one file, to back up, send, or run on the command line.</p>
+      <p>Keeps the whole project in one file, to back up, send, or run on the command line.{cutCount.value > 0 && <> To
+        watch or share the clip, <button class="link" disabled={busy}
+          onClick={() => { dialog.value = { kind: 'save' } }}>save the video</button> instead.</>}</p>
       <dl class="facts">
         <dt>Included</dt>
         <dd>{unwritten ? count(clips.length, 'clip')
           : clips.length === 1 ? '1 clip, with its script' : `${clips.length} clips, each with its script`}
           {others.map((one) => <div key={one.id}>{one.name} ({sizeText(one.size)})</div>)}</dd>
       </dl>
-      {absent.length > 0 && <NotHere files={absent} />}
+      {absent.length > 0 && <NotHere files={absent}
+        text={`Missing here, so not in the zip: ${listed(absent)}.`} />}
+      {unread.length > 0 && <NotHere files={unread}
+        text={`Can't be read: ${listed(unread)}. The script may stop there.`} />}
       <NoScript all={false} />
       {wordless > 0 && <p class="hint">{count(wordless, 'text')} {wordless === 1
         ? 'has no words and is left out.' : 'have no words and are left out.'}</p>}
@@ -262,6 +298,8 @@ function ExportZip() {
 }
 
 function zipProblem(error: unknown): string {
+  if ((error as Error).name === 'QuotaExceededError')
+    return "There isn't enough room to make the zip. Free some disk space, and try again."
   return (error as Error).name === 'ZipError' ? (error as Error).message : explain(error)
 }
 

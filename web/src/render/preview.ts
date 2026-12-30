@@ -77,6 +77,8 @@ const PATIENCE = 5000
 const RECENT = 8
 /** During quick edits, a new place in the file is looked up at most this often. */
 const REOPEN = 60
+/** After so many milliseconds without the picture, a jump elsewhere doesn't wait for it. */
+const IMPATIENT = 1500
 /** Cuts that begin this many seconds after the start of playing have to be ready by then. */
 const HEAD_START = 0.3
 
@@ -117,6 +119,8 @@ export class Preview {
   #sound: ClipSound | null = null
   #soundKey = ''
   #pieces = new Pieces()
+  /** Files whose sound didn't come in time. Asking each time again would hold up everything. */
+  readonly #silent = new Set<Id>()
 
   #reel: Reel | null = null
   /** What is on the canvas, or was before an edit. */
@@ -199,14 +203,20 @@ export class Preview {
    * Shows this clip. Call it again after every edit: it stays where it is, and goes on playing.
    * If only effects on the picture changed, the canvas shows them when this returns. If the clip
    * became shorter than where it was, it goes to its last frame.
+   *
+   * If the edit moved what was shown to another place in the clip, `frame` is where it is now.
+   * Work it out from `state.frame` just before. While playing, the sound goes on without a gap.
    */
-  show(plan: RenderPlan, files: PreviewFiles): void {
+  show(plan: RenderPlan, files: PreviewFiles, frame?: number): void {
     if (this.#closed) return
     const [oldPlan, oldFiles] = [this.#plan, this.#files]
     const at = oldPlan ? this.#frame / rateOf(oldPlan) : 0
     this.#plan = plan
     this.#files = files
-    this.#frame = this.#frameAt(at)
+    this.#frame = frame === undefined ? this.#frameAt(at)
+      : Math.min(plan.frameCount - 1, Math.max(0, Math.round(frame)))
+    const later = frame === undefined ? 0 : this.#frame / rateOf(plan) - at
+    const moved = Math.abs(later) > 1e-6
     this.#used = { recording: recordingsIn(plan), sound: soundsIn(plan) }
 
     const other = (id: Id) => oldFiles.recordings.get(id) !== files.recordings.get(id)
@@ -218,9 +228,12 @@ export class Preview {
 
     const sounds = pictures || differ(oldFiles.music, files.music)
     if (sounds) this.#pieces = new Pieces()
-    if (sounds) this.#fileProblems.clear()
-    this.#replaceSound(sounds)
-    if (pictures || !sameSources(oldPlan, plan, this.#frame)) this.#dropReel()
+    if (sounds) {
+      this.#fileProblems.clear()
+      this.#silent.clear()
+    }
+    this.#replaceSound(sounds || moved, later)
+    if (pictures || moved || !sameSources(oldPlan, plan, this.#frame)) this.#dropReel()
 
     this.#resize()
     if (!this.#running) this.#want(this.#frame)
@@ -255,25 +268,29 @@ export class Preview {
     if (!this.#playing) this.#redraw()
   }
 
-  #replaceSound(always: boolean): void {
+  /** What is heard now is `later` seconds further on in the clip than before. */
+  #replaceSound(always: boolean, later = 0): void {
     const plan = this.#plan!
     const key = JSON.stringify([plan.sound, plan.duration])
     if (!always && key === this.#soundKey) return
     this.#soundKey = key
     this.#sound = prepareSound(plan, (id, start, end) => this.#readSound(id, start, end), this.#pieces)
-    if (this.#running) void this.#voice.replace(this.#sound)
+    if (this.#running) void this.#voice.replace(this.#sound, later)
   }
 
   async #readSound(mediaId: Id, start: number, end: number): Promise<Stereo> {
     const { recordings, music } = this.#files
     const recording = recordings.get(mediaId)
+    const track = music.get(mediaId)
     try {
+      if (this.#silent.has(mediaId)) throw new NoAnswer()
       if (recording && (recording.canPlaySound || !recording.hasAudio))
         return stereoOf(await inTime(recording.sound(start, end)))
-      const track = music.get(mediaId)
-      if (track) return await track(start, end)
+      if (track) return await inTime(track(start, end))
     } catch (error) {
       console.warn(error)
+      if (error instanceof NoAnswer && recording === this.#files.recordings.get(mediaId)
+        && track === this.#files.music.get(mediaId)) this.#silent.add(mediaId)
     }
     // Only if it is still about the same file.
     if (recording === this.#files.recordings.get(mediaId)) this.#blame({ type: 'sound', mediaId })
@@ -468,10 +485,9 @@ export class Preview {
       const mediaId = this.#awaited()
       if (mediaId !== null) {
         console.warn(`no answer from recording ${mediaId}`)
-        if (this.#playing) {
-          this.#halt()
-          this.#dropReel()
-        }
+        if (this.#playing) this.#halt()
+        // Looking for a picture in a damaged file can keep the page busy, again and again.
+        this.#dropReel()
         this.#blame({ type: 'recording', mediaId })
       } else if (this.#playing) this.#waitAgain()
     })
@@ -517,6 +533,8 @@ export class Preview {
     this.#starting = false
     this.#frame = n
     this.#back = back
+    // What is slow to come may never come, and isn't wanted any more.
+    if (this.#goal !== null && performance.now() - this.#openedAt > IMPATIENT && !this.#reel?.has(n)) this.#dropReel()
     if (this.#goal === null || this.#recall(n)) this.#aim()
   }
 
@@ -612,6 +630,13 @@ export class Preview {
     this.#audio.resume().catch((error: unknown) => console.warn(error))
     this.#playing = true
     this.#retries = 0
+    if (this.#silent.size) {
+      // They may answer by now.
+      for (const mediaId of this.#silent) this.#fileProblems.delete(keyOf({ type: 'sound', mediaId }))
+      this.#silent.clear()
+      this.#pieces = new Pieces()
+      this.#replaceSound(true)
+    }
     this.#want(this.#frame >= this.#plan.frameCount - 1 ? 0 : this.#frame)
     this.#changed()
   }
@@ -764,11 +789,15 @@ export class Preview {
   }
 }
 
-/** `work`, or an error if it takes too long. */
+class NoAnswer extends Error {
+  constructor() { super('the file does not answer') }
+}
+
+/** `work`, or NoAnswer if it takes too long. */
 async function inTime<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('the file does not answer')), PATIENCE)
+    timer = setTimeout(() => reject(new NoAnswer()), PATIENCE)
   })
   try {
     return await Promise.race([work, late])

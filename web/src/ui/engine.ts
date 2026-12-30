@@ -8,11 +8,12 @@ import type { Box, RenderPlan } from '../render/plan.ts'
 export { Preview } from '../render/preview.ts'
 export { openMusic } from '../render/sound.ts'
 
-export async function loadFont(): Promise<string> {
+export async function fontBytes(): Promise<ArrayBuffer> {
   const answer = await fetch(FONT)
   if (!answer.ok) throw new Error("the caption font can't be loaded")
-  return loadCaptionFont(await answer.arrayBuffer())
+  return answer.arrayBuffer()
 }
+export const loadFont = async (): Promise<string> => loadCaptionFont(await fontBytes())
 
 /** Where a part of the picture went when `from` was scaled to `to`. */
 const moved = (box: Box, from: Box, to: Box): Box => {

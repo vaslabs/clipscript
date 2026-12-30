@@ -19,6 +19,8 @@ class Strand {
   readonly #audio: AudioContext
   readonly #volume: GainNode
   readonly #playing = new Set<AudioBufferSourceNode>()
+  /** When sample 0 of the clip is or would have been played, in samples of the context. */
+  zero: number
   /** The sample of the clip up to which it was handed over. */
   until: number
   stopped = false
@@ -28,6 +30,7 @@ class Strand {
     this.#audio = audio
     this.sound = sound
     this.until = from
+    this.zero = when - from
     this.#volume = new GainNode(audio)
     this.#volume.connect(output)
     if (!from) return
@@ -36,8 +39,9 @@ class Strand {
   }
 
   /** Plays the rest of this chunk, which starts at sample `from` of the clip. */
-  add({ left, right }: Stereo, from: number, when: number): void {
+  add({ left, right }: Stereo, from: number): void {
     const skipped = this.until - from
+    const when = this.until + this.zero
     const length = left.length - skipped
     if (length <= 0) return
     const buffer = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: SAMPLE_RATE })
@@ -69,8 +73,8 @@ export class Voice {
   readonly #audio: AudioContext
   readonly #output: AudioNode
   #strand: Strand | null = null
-  /** When sample 0 of the clip is or would have been played, in samples of the context. */
-  #zero = 0
+  /** By how many samples the clip was moved by edits that aren't heard yet. */
+  #moved = 0
   #heard = 0
   /** Counts starts and stops, so that a slow one can't come back later. */
   #turn = 0
@@ -100,10 +104,10 @@ export class Voice {
     if (turn === this.#turn && this.#audio.state !== 'running') await this.#audio.resume()
     if (turn !== this.#turn) return false
     const when = this.#samplesFromNow(SOON)
-    this.#zero = when - from
+    this.#moved = 0
     this.#heard = at
     const strand = new Strand(this.#audio, this.#output, sound, from, when)
-    strand.add(chunk, from, when)
+    strand.add(chunk, from)
     this.#strand = strand
     void this.#continue(strand)
     return true
@@ -112,7 +116,7 @@ export class Voice {
   async #continue(strand: Strand): Promise<void> {
     const end = samples(strand.sound.duration)
     while (!strand.stopped && strand.until < end) {
-      if (strand.until + this.#zero > this.#samplesFromNow(AHEAD)) {
+      if (strand.until + strand.zero > this.#samplesFromNow(AHEAD)) {
         await new Promise((resolve) => { setTimeout(resolve, REST) })
         continue
       }
@@ -120,27 +124,33 @@ export class Voice {
       const chunk = await strand.sound.read(from / SAMPLE_RATE, from / SAMPLE_RATE + CHUNK)
       if (strand.stopped) return
       // If this comes too late, the clock waits, so that nothing is left out.
-      this.#zero = Math.max(this.#zero, this.#samplesFromNow(0.005) - from)
-      strand.add(chunk, from, from + this.#zero)
+      strand.zero = Math.max(strand.zero, this.#samplesFromNow(0.005) - from)
+      strand.add(chunk, from)
     }
   }
 
-  /** Goes on with another version of the sound, at the same place and without a gap. */
-  async replace(sound: ClipSound): Promise<void> {
+  /**
+   * Goes on with another version of the sound, without a gap. What is heard now is `later` seconds
+   * further on in it than in the one before. `now` says so at once.
+   */
+  async replace(sound: ClipSound, later = 0): Promise<void> {
+    this.#moved += samples(later)
+    this.#heard += later
     const [turn, edit] = [this.#turn, ++this.#edits]
     for (let length = 2 * CHUNK; ; length *= 2) {
       const old = this.#strand
       if (!old) return
-      const from = this.#samplesFromNow(SOON) - this.#zero
+      const from = this.#samplesFromNow(SOON) - old.zero + this.#moved
       const at = from / SAMPLE_RATE
       const chunk = await sound.read(at, at + length)
       if (turn !== this.#turn || edit !== this.#edits) return
-      const next = Math.max(from, this.#samplesFromNow(SOON) - this.#zero)
+      const next = Math.max(from, this.#samplesFromNow(SOON) - old.zero + this.#moved)
       // Reading took so long that this was over before it came.
       if (next > from + samples(length - CHUNK / 2)) continue
-      const when = next + this.#zero
+      const when = next + old.zero - this.#moved
       const strand = new Strand(this.#audio, this.#output, sound, next, when)
-      strand.add(chunk, from, when)
+      strand.add(chunk, from)
+      this.#moved = 0
       old.stop(when / SAMPLE_RATE)
       this.#strand = strand
       void this.#continue(strand)
@@ -157,7 +167,8 @@ export class Voice {
     const heard = Math.min(currentTime,
       contextTime > 0 ? passed : currentTime - (outputLatency || baseLatency || 0))
     // While sound is missing, time stands still. It never goes back.
-    const time = Math.min(heard - this.#zero / SAMPLE_RATE, this.#strand.until / SAMPLE_RATE)
+    const time = Math.min(heard - this.#strand.zero / SAMPLE_RATE, this.#strand.until / SAMPLE_RATE)
+      + this.#moved / SAMPLE_RATE
     this.#heard = Math.max(this.#heard, time)
     return this.#heard
   }

@@ -98,14 +98,10 @@ export function show(next: Shown, files: PreviewFiles, font: string, Engine: typ
   audio ??= new AudioContext({ sampleRate: 48_000 })
   preview ??= new Engine({ canvas, audio, font, onChange })
   batch(() => {
+    if (ready) frame.value = preview!.state.frame
     expect(next)
-    const at = frame.value
-    preview!.show(next.plan, files)
-    // The engine stays at the same time of the clip.
-    if (!ready || preview!.state.frame !== at) {
-      ready = true
-      preview!.seek(at)
-    }
+    ready = true
+    preview!.show(next.plan, files, frame.value)
     if (toPlay) preview!.play()
     else waitFor(false)
     toPlay = false

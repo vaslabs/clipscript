@@ -4,11 +4,12 @@ import { formatTime } from '../model/time.ts'
 import { ClipPicture } from './ClipPicture.tsx'
 import * as finished from './finished.ts'
 import { rateOf } from './moments.ts'
+import { whatIsWrong } from './kept.ts'
 import { addText, showSpot, spotsOf } from './panel.ts'
 import { Icon } from './icons.tsx'
-import { audible, duration, seek, shape, still, time, video } from './player.ts'
+import { audible, duration, hdr, seek, shape, still, time, video } from './player.ts'
 import {
-  clip, endCut, forgetMark, inClip, leaveCut, mark, note, project, readOnly, recording, say, startCut, undo,
+  chooseAnother, clip, endCut, forgetMark, inClip, leaveCut, mark, note, project, quiet, readOnly, recording, say, startCut, undo,
 } from './studio.ts'
 import { center } from './Timeline.tsx'
 import {
@@ -68,6 +69,7 @@ function Facts() {
       {recording.value?.name}, {width}×{height}, {rateText(frames / second)}
       {!audible.value && <span class="warn">. This browser can't play its sound, but the script
         keeps it</span>}
+      {hdr.value && <span class="warn">. HDR: the finished clip's colors look stronger than here</span>}
     </span>
   )
 }
@@ -182,11 +184,24 @@ function ClipClocks() {
   )
 }
 
+/** True if something in the clip can't be shown until a person does something about it. */
+const needsAction = computed(() => view.value === 'clip' && (trouble.value !== null
+  || absent.value.length > 0 || unshownText.value !== null
+  || finished.problems.value.some((one) => ['recording', 'caption', 'font'].includes(one.type))))
+/** So long a message may cover that. */
+const BRIEF = 3000
+
 const beforeStart = computed(() => mark.value !== null && time.value < mark.value)
 
 function Message() {
   const start = mark.value
   const now = note.value
+  const brief = needsAction.value && now !== null && !now.bad && !now.handed
+  useEffect(() => {
+    if (!brief) return undefined
+    const timer = setTimeout(() => { if (note.value === now) quiet() }, BRIEF)
+    return () => clearTimeout(timer)
+  }, [brief, now])
   return (
     <div class="say" role="status">
       {now ? (
@@ -195,6 +210,7 @@ function Message() {
           {now.see === 'recording' && <button class="link" onClick={showRecording}>Recording</button>}
           {now.see === 'clip' && <button class="link"
             onClick={() => showClip(true)}>See it in the finished clip</button>}
+          {now.handed && <button class="link" onClick={now.handed.again}>Download again</button>}
           {now.undo && now.undo === project.value && <button class="link" onClick={undo}>Undo</button>}
         </>
       ) : view.value === 'clip' ? <ClipMessage /> : start !== null ? (
@@ -227,11 +243,15 @@ function ClipMessage() {
       {canTryAgain.value && <button class="link" onClick={tryAgain}>Try again</button>}
     </>
   )
-  if (has('recording')) return <span class="warn">
-    {recording.value?.name} can't be read here, so the picture stopped.</span>
+  if (has('recording')) return (
+    <>
+      <span class="warn">{recording.value?.name} can't be read here, so the picture stopped.</span>
+      <button class="link" onClick={chooseAnother}>Choose another file</button>
+    </>
+  )
   if (gone.length) return (
     <>
-      <span class="warn">Missing here: {gone.map((one) => one.name).toSorted().join(', ')}.</span>
+      <span class="warn">{whatIsWrong(gone)}</span>
       {spot(spotsOf([clip.value!], gone)[0]?.at, gone.length === 1 ? 'Show it' : 'Show the first')}
     </>
   )

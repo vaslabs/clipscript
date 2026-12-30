@@ -7,10 +7,12 @@ import {
   type InputAudioTrack,
   type InputTrack,
   type InputVideoTrack,
+  MatroskaInputFormat,
   Mp4InputFormat,
   QuickTimeInputFormat,
   type VideoSample,
   VideoSampleSink,
+  WebMInputFormat,
 } from 'mediabunny'
 
 /** The sound Studio works in, whatever the recording has. */
@@ -35,6 +37,13 @@ export class CantOpen extends Error {
   }
 }
 
+/** Bytes in an MKV that belong to nothing. Between two pictures there are 30 or so. */
+const MOST_JUNK = 65_536
+/** Milliseconds that looking for a picture may take until the page gets a turn. */
+const LONG = 50
+/** Seconds that sound may be stored before or after the pictures that it belongs to. */
+const APART = 3
+
 /** Why a font or a music file can't be used. `file` is its name. */
 export type CantUseProblem = 'empty' | 'damaged' | 'sound-format'
 export class CantUse extends Error {
@@ -55,7 +64,10 @@ export class CantUse extends Error {
  */
 export class Recording {
   readonly #input: Input
-  readonly #frames: VideoSampleSink
+  readonly #video: InputVideoTrack
+  #frames: VideoSampleSink
+  /** Whether it is worth a try to decode without the graphics card, if that failed with it. */
+  #canSwitch: boolean
   readonly #sound: InputAudioTrack | null
   /** Times in the file: our time 0, and the start of the first picture and end of the last. */
   readonly #zero: number
@@ -71,12 +83,16 @@ export class Recording {
   readonly timescale: number
   /** False if this browser can't decode the sound. The command line still can. */
   readonly canPlaySound: boolean
+  /** Our drawings of it have stronger colors than the browser's own player shows. */
+  readonly isHdr: boolean
 
   private constructor(input: Input, video: InputVideoTrack, sound: InputAudioTrack | null, facts: {
     width: number; height: number; fps: number; duration: number; timescale: number
-    zero: number; first: number; end: number; canPlaySound: boolean
+    zero: number; first: number; end: number; canPlaySound: boolean; isHdr: boolean; canSwitch: boolean
   }) {
     this.#input = input
+    this.#video = video
+    this.#canSwitch = facts.canSwitch
     this.#frames = new VideoSampleSink(video)
     this.#sound = facts.canPlaySound ? sound : null
     this.#zero = facts.zero
@@ -89,6 +105,7 @@ export class Recording {
     this.timescale = facts.timescale
     this.hasAudio = sound !== null
     this.canPlaySound = facts.canPlaySound
+    this.isHdr = facts.isHdr
   }
 
   /** Add this to a time to get the same moment in a <video>, whose clock is that of the file. */
@@ -109,7 +126,7 @@ export class Recording {
       const first = await video.getFirstTimestampOrNull()
       if (first === null) throw new CantOpen('damaged')
       const sound = await input.getPrimaryAudioTrack()
-      const [width, height, rate, end, stated, zero, canPlaySound, timescale] = await Promise.all([
+      const [width, height, rate, end, stated, zero, canPlaySound, timescale, isHdr, codec] = await Promise.all([
         video.getDisplayWidth(),
         video.getDisplayHeight(),
         video.computeFrameRateMetrics(),
@@ -118,11 +135,13 @@ export class Recording {
         startOf(input, tracks),
         sound ? sound.canDecode() : false,
         video.getTimeResolution(),
+        video.hasHighDynamicRange(),
+        video.getCodec(),
       ])
       const duration = Math.min(end, stated ?? Infinity) - zero
       return new Recording(input, video, sound, {
         width, height, fps: rate.bestGuessFrameRate, duration, zero, first, end, canPlaySound,
-        timescale,
+        timescale, isHdr, canSwitch: codec === 'vp9' || codec === 'av1',
       })
     } catch (error) {
       input.dispose()
@@ -147,7 +166,7 @@ export class Recording {
       if (time >= this.#end) break
       times.push(Math.max(this.#first, time))
     }
-    yield* this.#frames.samplesAtTimestamps(times)
+    yield* this.#decoded(times)
     for (let missing = times.length; missing < count; missing++) yield null
   }
 
@@ -163,12 +182,8 @@ export class Recording {
     const timeOf = (number: number) => Math.max(this.#first, this.#middleOf(number))
     const times = function* () { for (const number of numbers) yield timeOf(number) }
     let last: VideoSample | null = null
-    const samples = this.#frames.samplesAtTimestamps(times())
-    const stop = () => { void samples.return() }
-    signal?.addEventListener('abort', stop)
     try {
-      if (signal?.aborted) return
-      for await (const sample of samples) {
+      for await (const sample of this.#decoded(times(), signal)) {
         const shown: VideoSample | null = sample ?? last
         if (!shown) throw new CantOpen('damaged')
         const kept = shown.clone()
@@ -177,9 +192,104 @@ export class Recording {
         yield sample ?? kept.clone()
       }
     } finally {
-      signal?.removeEventListener('abort', stop)
       last?.close()
     }
+  }
+
+  /**
+   * The pictures at these times in the file, or null before the first. Some graphics cards say
+   * that they can decode VP9 or AV1 and then fail, so that is done without them from there on.
+   */
+  async *#decoded(times: Iterable<number>, signal?: AbortSignal): AsyncGenerator<VideoSample | null, void, unknown> {
+    const more = times[Symbol.iterator]()
+    /** Asked for, and not here yet. */
+    const waiting: number[] = []
+    let rested = performance.now()
+    const next = async (again: number[]): Promise<IteratorResult<number, unknown>> => {
+      // Where an MKV is damaged, each search can take a second. Without a rest between them nothing
+      // else would run on the page until the last one, and so nobody could stop it.
+      if (performance.now() - rested > LONG) await aMoment()
+      rested = performance.now()
+      const known = again.shift()
+      if (known !== undefined) return { value: known, done: false }
+      const one = more.next()
+      if (!one.done) waiting.push(one.value)
+      return one
+    }
+    for (;;) {
+      const again = [...waiting]
+      // Without `return`, so that `more` can go on after a failure.
+      const asked: AsyncIterableIterator<number> = {
+        [Symbol.asyncIterator]: () => asked, next: () => next(again),
+      }
+      const samples = this.#frames.samplesAtTimestamps(asked)
+      const stop = () => { void samples.return() }
+      signal?.addEventListener('abort', stop)
+      try {
+        if (signal?.aborted) return
+        for await (const sample of samples) {
+          waiting.shift()
+          yield sample
+        }
+        return
+      } catch (error) {
+        if (!this.#canSwitch || signal?.aborted) throw error
+        console.warn(error)
+        this.#canSwitch = false
+        this.#frames = new VideoSampleSink(this.#video, { hardwareAcceleration: 'prefer-software' })
+      } finally {
+        signal?.removeEventListener('abort', stop)
+      }
+    }
+  }
+
+  /**
+   * False if a part of the file that these frames need is damaged. Decoders often don't notice:
+   * then the picture before stands still, or is smeared, and there is silence.
+   *
+   * It sees what was overwritten in an MKV or WebM, if that is more than MOST_JUNK bytes, and
+   * H.264 and HEVC pictures that don't have the length they state. It reads all of these frames,
+   * and in a damaged MKV much more, so it belongs into a worker.
+   */
+  async isWhole(first: number, last: number): Promise<boolean> {
+    const packets = new EncodedPacketSink(this.#video)
+    const [from, to] = [this.#middleOf(first), this.#middleOf(last)].map((time) => Math.max(this.#first, time))
+    const start = await packets.getKeyPacket(from!) ?? await packets.getFirstPacket()
+    if (!start) return false
+    const lengthSize = await lengthSizeOf(this.#video)
+    /** Where in the file things are, and for pictures, when they are shown. */
+    const pieces: { at: number; end: number; time: number | null }[] = []
+    for await (const packet of packets.packets(start)) {
+      if (lengthSize && !fits(packet.data, lengthSize)) return false
+      pieces.push({ at: packet.sequenceNumber, end: packet.sequenceNumber + packet.byteLength, time: packet.timestamp })
+      if (packet.timestamp > to! + APART || (packet.timestamp > to! && packet.type === 'key')) break
+    }
+    // Elsewhere a table says where everything is.
+    const format = await this.#input.getFormat()
+    if (!(format instanceof MatroskaInputFormat || format instanceof WebMInputFormat)) return true
+    const [begin, finish] = [pieces[0]!.at, pieces.at(-1)!.at]
+    for (const track of await this.#input.getAudioTracks()) {
+      const sound = new EncodedPacketSink(track)
+      const options = { metadataOnly: true }
+      const before = await sound.getPacket(start.timestamp - APART, options) ?? await sound.getFirstPacket(options)
+      if (!before) continue
+      for await (const { sequenceNumber: at, byteLength, timestamp } of sound.packets(before, undefined, options)) {
+        if (timestamp > to! + 2 * APART) break
+        if (at >= begin && at <= finish) pieces.push({ at, end: at + byteLength, time: null })
+      }
+    }
+    pieces.sort((a, b) => a.at - b.at)
+    let [end, shown, junk] = [begin, start.timestamp, 0]
+    for (const piece of pieces) {
+      junk = Math.max(junk, piece.at - end)
+      end = Math.max(end, piece.end)
+      if (piece.time === null) continue
+      // Something else may be stored there, but then no picture is missing.
+      if (junk > MOST_JUNK && piece.time - shown > 1.5 / this.fps) return false
+      shown = Math.max(shown, piece.time)
+      junk = 0
+    }
+    return true
   }
 
   /**
@@ -240,6 +350,40 @@ export class Recording {
   close() {
     this.#input.dispose()
   }
+}
+
+/** How many bytes state the length of each part of an H.264 or HEVC picture. Null if they don't. */
+async function lengthSizeOf(video: InputVideoTrack): Promise<number | null> {
+  const codec = await video.getCodec()
+  const { description } = await video.getDecoderConfig() ?? {}
+  if (!description || (codec !== 'avc' && codec !== 'hevc')) return null
+  const bytes = ArrayBuffer.isView(description)
+    ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
+    : new Uint8Array(description)
+  return ((bytes[codec === 'avc' ? 4 : 21] ?? 3) & 3) + 1
+}
+
+/** Whether the parts of a picture have the lengths that they state, together its whole length. */
+function fits(data: Uint8Array, lengthSize: number): boolean {
+  let at = 0
+  while (at + lengthSize <= data.length) {
+    let length = 0
+    for (let i = 0; i < lengthSize; i++) length = length * 256 + data[at + i]!
+    // Zeros at the end only fill it up.
+    if (!length) return at > 0
+    at += lengthSize + length
+  }
+  return at === data.length
+}
+
+/** Lets the page do something else. A timer would take a second or more in a tab in the background. */
+export function aMoment(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.addEventListener('message', () => { port1.close(); resolve() })
+    port1.start()
+    port2.postMessage(null)
+  })
 }
 
 /** When a file starts, in its own times, as ffmpeg's start_time. */
