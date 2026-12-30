@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-proof/
+test-results/
+playwright-report/
+!*.clj
+!*.txt
+.vitest/

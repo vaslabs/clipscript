@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": { "unicorn/no-useless-spread": "off" },
+  "ignorePatterns": ["design/", "dist/", "dist-proof/", "test-results/", "playwright-report/"]
+}

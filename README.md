@@ -2,6 +2,8 @@
 
 Turn a long recording into a short captioned clip by editing one text file.
 
+Prefer clicking? [Clipscript Studio](https://vaslabs.github.io/clipscript/) is a video editor in your browser. Your recording never leaves your computer. It needs Chrome.
+
 Using Claude? [Install the plugin](#with-claude) and just ask for the video you want.
 
 Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).
@@ -135,7 +137,9 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(join a b ...)` | puts videos one after another |
 | `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
 | `(slow 0.5)` | half speed, sound included; from `0.1` |
+| `(slow 0.5 [00:03 00:05])` | the same, only during this time |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
+| `(zoom 2 :center [00:03 00:05])` | the same, only during this time |
 | `(vertical)` | 9:16 for Reels, filling the screen; `(vertical :left)` keeps the left side, `(vertical :blur)` the whole picture on a blurred background |
 | `(denoise)` | removes hiss and hum; `(denoise :strong)` removes more, but also quiet details; `(denoise :voice)` keeps only voices |
 | `(mute)` | removes the sound so far; put it before `music` to replace the game sound |

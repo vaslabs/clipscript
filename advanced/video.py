@@ -18,6 +18,15 @@ DENOISE_MODES = ("gentle", "strong", "voice")
 
 
 @dataclass(frozen=True)
+class Range:
+    start: float
+    end: float
+
+    def __str__(self):
+        return f"{show_time(self.start)}-{show_time(self.end)}"
+
+
+@dataclass(frozen=True)
 class Source:
     path: Path
     start: float
@@ -41,6 +50,7 @@ class Join:
 class Slow:
     video: "Video"
     factor: float
+    when: Range | None = None  # on the clock; None is all of it
 
 
 @dataclass(frozen=True)
@@ -48,6 +58,7 @@ class Zoom:
     video: "Video"
     amount: float
     position: tuple[str, str]
+    when: Range | None = None  # on the clock; None is all of it
 
 
 @dataclass(frozen=True)
@@ -109,19 +120,16 @@ class Video:
     length: float   # seconds as watched
     made_by: object
     parts: int = 1  # how many pieces of recordings it takes
+    # Where slow motion starts or ends: (time on the clock, seconds as watched).
+    paces: tuple[tuple[float, float], ...] = ()
 
     def position(self, time):
         """Seconds as watched from the beginning, for a time on the clock."""
-        return (time - self.start) * self.length / (self.end - self.start)
-
-
-@dataclass(frozen=True)
-class Range:
-    start: float
-    end: float
-
-    def __str__(self):
-        return f"{show_time(self.start)}-{show_time(self.end)}"
+        points = [(self.start, 0), *self.paces, (self.end, self.length)]
+        # The first stretch that reaches this time, or else the last one.
+        i = next((i for i, (end, _) in enumerate(points[1:-1]) if time <= end), len(points) - 2)
+        (start, seen), (end, last) = points[i:i + 2]
+        return seen + (time - start) * (last - seen) / (end - start)
 
 
 def inside(video, wanted):
@@ -145,19 +153,31 @@ def _watched(video, wanted):
     return span, start, round(video.position(span.end) - start, 6)
 
 
+def _left(when, span):
+    """What a cut leaves of an effect's time, or None."""
+    if when and max(when.start, span.start) < min(when.end, span.end):
+        return Range(max(when.start, span.start), min(when.end, span.end))
+    return None
+
+
 def cut(video, wanted):
     span, start, length = _watched(video, wanted)
     # Cutting before these gives the same picture, and lets the cut reach the
     # recording itself, so that less of it is read.
     if isinstance(video.made_by, Slow):
-        return slow(cut(video.made_by.video, span), video.made_by.factor)
+        before, rest = video.made_by, cut(video.made_by.video, span)
+        when = _left(before.when, span)
+        return rest if before.when and not when else slow(rest, before.factor, when)
     if isinstance(video.made_by, Mute):
         return mute(cut(video.made_by.video, span))
     if isinstance(video.made_by, Denoise):
         return denoise(cut(video.made_by.video, span), video.made_by.mode)
     if isinstance(video.made_by, Zoom):
-        before = video.made_by
-        return zoom(cut(before.video, span), before.amount, before.position)
+        before, rest = video.made_by, cut(video.made_by.video, span)
+        when = _left(before.when, span)
+        if before.when and not when:
+            return rest
+        return zoom(rest, before.amount, before.position, when)
     if isinstance(video.made_by, Vertical):
         return vertical(cut(video.made_by.video, span), video.made_by.fit)
     if isinstance(video.made_by, Filtered) and video.made_by.steady:
@@ -169,7 +189,9 @@ def cut(video, wanted):
         made_by = replace(source, start=round(source.start + start, 6), length=length)
     else:
         made_by = Trim(video, start, length)
-    return replace(video, start=span.start, end=span.end, length=length,
+    paces = tuple((time, round(watched - start, 6)) for time, watched in video.paces
+                  if span.start < time < span.end)
+    return replace(video, start=span.start, end=span.end, length=length, paces=paces,
                    made_by=made_by)
 
 
@@ -179,23 +201,37 @@ def join(videos):
         raise ScriptError(f"this joins {parts} parts; a video can have at most {MAX_PARTS}")
     length = round(sum(video.length for video in videos), 6)
     return replace(videos[0], start=0, end=length, length=length, parts=parts,
+                   paces=(),
                    has_audio=any(video.has_audio for video in videos),
                    made_by=Join(tuple(videos)))
 
 
-def slow(video, factor):
+def slow(video, factor, when=None):
     if not SLOWEST <= factor < 1:
         raise ScriptError(f"slow needs a number between {SLOWEST} and 1; "
                           "0.5 is half speed")
-    return replace(video, length=round(video.length / factor, 6),
-                   made_by=Slow(video, factor))
+    first, last = ((video.position(when.start), video.position(when.end)) if when
+                   else (0, video.length))
+
+    def later(watched):
+        """When something is seen now that was seen at this time before."""
+        slowed = min(max(watched - first, 0), last - first)
+        return round(watched - slowed + slowed / factor, 6)
+
+    points = {time: later(watched) for time, watched in video.paces}
+    if when:
+        points |= {when.start: later(first), when.end: later(last)}
+    paces = tuple((time, points[time]) for time in sorted(points)
+                  if video.start < time < video.end)
+    return replace(video, length=later(video.length), paces=paces,
+                   made_by=Slow(video, factor, when))
 
 
-def zoom(video, amount, position=("center", "center")):
+def zoom(video, amount, position=("center", "center"), when=None):
     if not 1 <= amount <= CLOSEST:
         raise ScriptError(f"zoom needs a number between 1 and {CLOSEST}; "
                           "2 makes everything twice as big")
-    return replace(video, made_by=Zoom(video, amount, position))
+    return replace(video, made_by=Zoom(video, amount, position, when))
 
 
 def mute(video):

@@ -1,0 +1,411 @@
+/**
+ * Every change a person can make. Each gives a new project and leaves the old one alone, or
+ * throws an EditError with a message to show. A change that does nothing gives the same project.
+ *
+ * Effects are placed by their times. When cuts change, those times are made to fit again; see
+ * `fitRange`. While someone drags a cut's edge, apply each step to the project from before the
+ * drag, so that moving back brings the old times back too.
+ */
+import {
+  type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
+  finishSpan, fitEffects, type Id, lengthened, MAX_PARTS, type Media, mediaProblem, newId,
+  type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
+} from './project.ts'
+import { inBestOrder } from './steps.ts'
+import {
+  clockOf, cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough, pacesThrough, slowedPace,
+} from './time.ts'
+
+export { EditError }
+
+/** Where an effect is: in a cut, or in the clip's finish. */
+export type Place = { clipId: Id; partId?: Id }
+
+/** Players and files disagree a little on where a recording ends. */
+const END_TOLERANCE = 0.05
+
+type HasId = { id: Id }
+
+function need<T extends HasId>(list: readonly T[], id: Id, what: string): T {
+  const found = list.find((one) => one.id === id)
+  if (!found) throw new EditError(`This ${what} is no longer there.`)
+  return found
+}
+
+function replaced<T extends HasId>(list: readonly T[], item: T): T[] {
+  return list.map((one) => one.id === item.id ? item : one)
+}
+
+function without<T extends HasId>(list: readonly T[], id: Id, what: string): T[] {
+  need(list, id, what)
+  return list.filter((one) => one.id !== id)
+}
+
+function inserted<T>(list: readonly T[], item: T, at = list.length): T[] {
+  return list.toSpliced(Math.max(0, at), 0, item)
+}
+
+/** The same list if there is nowhere to move to. */
+function moved<T extends HasId>(list: T[], id: Id, to: number, what: string): T[] {
+  const item = need(list, id, what)
+  if (to < 0 || to >= list.length || list[to] === item) return list
+  return without(list, id, what).toSpliced(to, 0, item)
+}
+
+function checked(problem: string | null): void {
+  if (problem) throw new EditError(problem)
+}
+
+function updated(project: Project, changes: Partial<Project>): Project {
+  return { ...project, ...changes, updatedAt: new Date().toISOString() }
+}
+
+function withClip(project: Project, clip: Clip): Project {
+  return updated(project, { clips: replaced(project.clips, settled(clip, project.media)) })
+}
+
+// Keeping times inside
+
+function settled(clip: Clip, media: readonly Media[]): Clip {
+  const parts = clip.parts.map((part) =>
+    ({ ...part, effects: fitEffects(part.effects, part, cutLength(part, media)) }))
+  const next = { ...clip, parts }
+  return { ...next, finish: fitEffects(clip.finish, finishSpan(next, media), joinedLengthOf(next, media)) }
+}
+
+// Cuts
+
+function tidyPart(part: Part, media: readonly Media[]): Part {
+  const tidy = clamped(part, media)
+  checked(partProblem(tidy, media))
+  return tidy
+}
+
+function clamped(part: Part, media: readonly Media[]): Part {
+  const length = media.find((one) => one.id === part.mediaId)?.duration
+  const past = length !== undefined && part.end > length && part.end <= length + END_TOLERANCE
+  return {
+    ...part, start: floorToMillisecond(part.start),
+    end: floorToMillisecond(past ? length : part.end),
+  }
+}
+
+/** A cut that was fine, after its recording changed. */
+function refitted(part: Part, media: readonly Media[]): Part {
+  const tidy = clamped(part, media)
+  // All of it may be in the moment that is gone.
+  if (tidy.start >= tidy.end) tidy.start = Math.max(0, floorToMillisecond(tidy.end - 0.001))
+  const refit = lengthened(tidy, media)
+  checked(partProblem(refit, media))
+  return refit
+}
+
+/**
+ * Adds a cut from `newPart`, at the end or before the one at `at`. It gets the shape of the
+ * clip's last cut, unless it has its own.
+ */
+export function addPart(project: Project, clipId: Id, part: Part, at?: number): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  if (clip.parts.length >= MAX_PARTS)
+    throw new EditError(TOO_MANY_PARTS)
+  const last = clip.parts.at(-1)?.effects.find(isVertical)
+  const shaped = last && !part.effects.some(isVertical)
+    ? { ...part, effects: withShape(part.effects, last.fit) } : part
+  const tidy = tidyPart(shaped, project.media)
+  return withClip(project, { ...clip, parts: inserted(clip.parts, tidy, at) })
+}
+
+export function removePart(project: Project, clipId: Id, partId: Id): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  return withClip(project, { ...clip, parts: without(clip.parts, partId, 'cut') })
+}
+
+/** Moves a cut to a place in the list, counted from 0. */
+export function movePart(project: Project, clipId: Id, partId: Id, to: number): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const parts = moved(clip.parts, partId, to, 'cut')
+  return parts === clip.parts ? project : withClip(project, { ...clip, parts })
+}
+
+export function retimePart(project: Project, clipId: Id, partId: Id,
+  times: { start?: number; end?: number }): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const old = need(clip.parts, partId, 'cut')
+  const part = tidyPart(
+    { ...old, start: times.start ?? old.start, end: times.end ?? old.end }, project.media)
+  if (part.start === old.start && part.end === old.end) return project
+  return withClip(project, { ...clip, parts: replaced(clip.parts, part) })
+}
+
+// Shape
+
+type Vertical = Extract<Effect, { type: 'vertical' }>
+/** Steps that a later `vertical` would shrink or crop, or that belong at the end. */
+const AFTER_VERTICAL: readonly EffectType[] = [
+  'black-and-white', 'shake', 'vhs', 'logo', 'text', 'music', 'fade-out']
+
+function isVertical(effect: Effect): effect is Vertical {
+  return effect.type === 'vertical'
+}
+
+/** The effects with exactly one `vertical`, or none if `fit` is null. */
+function withShape(effects: Effect[], fit: Vertical['fit'] | null): Effect[] {
+  const old = effects.find(isVertical)
+  const rest: Effect[] = effects.filter((one) => !isVertical(one))
+  if (fit === null) return old ? rest : effects
+  const vertical: Vertical = { id: old?.id ?? newId(), type: 'vertical', fit }
+  const text = effects.findIndex((one) => one.type === 'text')
+  if (old && (text < 0 || effects.indexOf(old) < text)) {
+    if (old.fit === fit && rest.length === effects.length - 1) return effects
+    return effects.filter((one) => one === old || !isVertical(one))
+      .map((one) => one === old ? vertical : one)
+  }
+  const before = rest.findIndex((one) => AFTER_VERTICAL.includes(one.type))
+  return inserted(rest, vertical, before < 0 ? rest.length : before)
+}
+
+/**
+ * Makes every cut vertical, or gives them all their own shape back with null. It belongs to
+ * cuts because one for the whole clip would shrink the text inside them, so it replaces that.
+ * A clip without cuts stays as it is.
+ */
+export function setShape(project: Project, clipId: Id, fit: Vertical['fit'] | null): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  if (!clip.parts.length) return project
+  const parts = clip.parts.map((part) => {
+    const effects = withShape(part.effects, fit)
+    return effects === part.effects ? part : { ...part, effects }
+  })
+  const finish = withShape(clip.finish, null)
+  if (finish === clip.finish && parts.every((part, i) => part === clip.parts[i])) return project
+  return withClip(project, { ...clip, parts, finish })
+}
+
+// Effects
+
+function effectsAt(project: Project, place: Place) {
+  const clip = need(project.clips, place.clipId, 'clip')
+  if (place.partId === undefined) {
+    return {
+      effects: clip.finish, span: finishSpan(clip, project.media),
+      length: joinedLengthOf(clip, project.media),
+      put: (finish: Effect[]) => withClip(project, { ...clip, finish }),
+    }
+  }
+  const part = need(clip.parts, place.partId, 'cut')
+  return {
+    effects: part.effects, span: part as Range, length: cutLength(part, project.media),
+    put: (effects: Effect[]) =>
+      withClip(project, { ...clip, parts: replaced(clip.parts, { ...part, effects }) }),
+  }
+}
+
+/**
+ * What `newEffect` needs to know about a place. `at` is the current moment on its clock. For a
+ * cut, the effects of the whole clip count too, as its slow motion also slows the cut.
+ */
+export function effectContext(project: Project, place: Place,
+  more: { at?: number; mediaId?: Id } = {}): EffectContext {
+  const { span, effects, length } = effectsAt(project, place)
+  const context = { span: span ?? { start: 0, end: 0 }, effects, length, ...more }
+  if (!span) return context
+  const later = place.partId === undefined ? [] : need(project.clips, place.clipId, 'clip').finish
+  let pace = pacesThrough(clockOf(span, length), effects).at(-1)!
+  // Times in the finish are on another clock.
+  for (const one of later) if (one.type === 'slow' && !one.range) pace = slowedPace(pace, one.factor)
+  return { ...context, pace }
+}
+
+function tidyEffect(effect: Effect): Effect {
+  if ('range' in effect && effect.range) {
+    const { start, end } = effect.range
+    return { ...effect, range: { start: floorToMillisecond(start), end: floorToMillisecond(end) } }
+  }
+  return effect.type === 'fade-out'
+    ? { ...effect, length: floorToMillisecond(effect.length) } : effect
+}
+
+function checkEffect(project: Project, effects: Effect[], id: Id, span: Range | null,
+  length: number): void {
+  const index = effects.findIndex((one) => one.id === id)
+  checked(effectProblem(effects[index]!, project.media, span,
+    span && lengthsThrough(clockOf(span, length), effects)[index]!))
+}
+
+function sorted(value: object): string {
+  return JSON.stringify(Object.entries(value).toSorted())
+}
+
+function sameValues(one: object, other: object): boolean {
+  return sorted(one) === sorted(other)
+}
+
+/** Adds an effect from `newEffect` as the last step, or before the one at `at`. */
+export function addEffect(project: Project, place: Place, effect: Effect, at?: number): Project {
+  const { effects, span, length, put } = effectsAt(project, place)
+  const next = inserted(effects, tidyEffect(effect), at)
+  checkEffect(project, next, effect.id, span, length)
+  return put(next)
+}
+
+type Fields<E> = E extends Effect ? Partial<Omit<E, 'id' | 'type'>> : never
+/** New values for some of an effect's fields. `range: undefined` means the whole time. */
+export type EffectChanges = Fields<Effect> | { range?: Range | undefined }
+
+export function changeEffect(project: Project, place: Place, effectId: Id,
+  changes: EffectChanges): Project {
+  const { effects, span, length, put } = effectsAt(project, place)
+  const old = need(effects, effectId, 'effect')
+  const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
+  if ((effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow')
+    && effect.range === undefined) delete effect.range
+  if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
+  const tidy = tidyEffect(effect)
+  if (sameValues(tidy, old)) return project
+  const next = replaced(effects, tidy)
+  checkEffect(project, next, effectId, span, length)
+  return put(next)
+}
+
+export function removeEffect(project: Project, place: Place, effectId: Id): Project {
+  const { effects, put } = effectsAt(project, place)
+  return put(without(effects, effectId, 'effect'))
+}
+
+/** Moves an effect to a place in the list, counted from 0. Order matters. */
+export function moveEffect(project: Project, place: Place, effectId: Id, to: number): Project {
+  const { effects, put } = effectsAt(project, place)
+  const next = moved(effects, effectId, to, 'effect')
+  return next === effects ? project : put(next)
+}
+
+/** Puts the effects of one place in the order that works best. Equal ones keep theirs. */
+export function sortEffects(project: Project, place: Place): Project {
+  const { effects, put } = effectsAt(project, place)
+  const next = inBestOrder(effects)
+  return next.every((one, i) => one === effects[i]) ? project : put(next)
+}
+
+// Clips and the project
+
+function named(name: string, what: string): string {
+  if (!name.trim()) throw new EditError(`Give the ${what} a name.`)
+  return name.trim()
+}
+
+export function renameProject(project: Project, name: string): Project {
+  const next = named(name, 'project')
+  return next === project.name ? project : updated(project, { name: next })
+}
+
+export function addClip(project: Project, clip: Clip, at?: number): Project {
+  return updated(project, {
+    clips: inserted(project.clips, { ...clip, name: named(clip.name, 'clip') }, at),
+  })
+}
+
+export function renameClip(project: Project, clipId: Id, name: string): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const next = named(name, 'clip')
+  return next === clip.name ? project
+    : updated(project, { clips: replaced(project.clips, { ...clip, name: next }) })
+}
+
+export function removeClip(project: Project, clipId: Id): Project {
+  const clips = without(project.clips, clipId, 'clip')
+  if (!clips.length) throw new EditError('A project needs at least one clip.')
+  return updated(project, { clips })
+}
+
+function fresh(effects: Effect[]): Effect[] {
+  return effects.map((one) => ({ ...one, id: newId() }))
+}
+
+/** Puts a copy right after the clip. Pass an id to know the copy's. */
+export function duplicateClip(project: Project, clipId: Id, copyId: Id = newId()): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const copy: Clip = {
+    id: copyId, name: `${clip.name} copy`, finish: fresh(clip.finish),
+    parts: clip.parts.map((part) => ({ ...part, id: newId(), effects: fresh(part.effects) })),
+  }
+  return addClip(project, copy, project.clips.indexOf(clip) + 1)
+}
+
+// Files
+
+/** The file with this name, however its accents are stored and whatever its case. */
+export function mediaNamed(project: Project, name: string): Media | undefined {
+  const key = sameNameKey(name)
+  return project.media.find((one) => sameNameKey(one.name) === key)
+}
+
+function checkMedia(project: Project, media: Media): void {
+  checked(mediaProblem(media))
+  const taken = mediaNamed({ ...project, media: project.media.filter((m) => m.id !== media.id) },
+    media.name)
+  if (taken) {
+    throw new EditError(
+      `There is already a file called ${taken.name}. Rename the new one, then add it again.`)
+  }
+}
+
+/**
+ * Adds a file. If the very same file is there already, the project stays the same: use
+ * `mediaNamed` afterwards to get the one to use.
+ */
+export function addMedia(project: Project, media: Media): Project {
+  const same = mediaNamed(project, media.name)
+  if (same && same.name === media.name && same.size === media.size
+      && same.lastModified === media.lastModified) return project
+  checkMedia(project, media)
+  return updated(project, { media: [...project.media, media] })
+}
+
+/**
+ * For facts learnt later, or when a file was moved, renamed or replaced. Cuts that end a moment
+ * after the new end are shortened, and any left without two frames are lengthened. If one ends
+ * later than that, it throws.
+ */
+export function updateMedia(project: Project, mediaId: Id,
+  changes: Partial<Omit<Media, 'id'>>): Project {
+  const old = need(project.media, mediaId, 'file')
+  const media = { ...old, ...changes, id: mediaId }
+  if (sameValues(media, old)) return project
+  checkMedia(project, media)
+  const all = replaced(project.media, media)
+  const clips = project.clips.map((clip) => {
+    for (const effect of [...clip.finish, ...clip.parts.flatMap((part) => part.effects)])
+      if ('mediaId' in effect && effect.mediaId === mediaId)
+        checked(effectProblem(effect, all, null, null))
+    const parts = clip.parts.map((part) => part.mediaId === mediaId ? refitted(part, all) : part)
+    return settled({ ...clip, parts }, all)
+  })
+  return updated(project, { media: all, clips })
+}
+
+function usedMedia(project: Project): Set<Id> {
+  return new Set(project.clips.flatMap((clip) =>
+    [...clip.finish, ...clip.parts.flatMap((part) => part.effects)]
+      .flatMap((effect) => 'mediaId' in effect ? [effect.mediaId] : [])))
+}
+
+/**
+ * After a change: drops the music and pictures whose last effect it removed. Otherwise they
+ * would still be in the zip, and a new version of the same file would be refused for its name.
+ */
+export function forgetUnused(before: Project, after: Project): Project {
+  if (!after.media.some((one) => one.kind !== 'recording')) return after
+  const [was, is] = [usedMedia(before), usedMedia(after)]
+  const media = after.media.filter((one) =>
+    one.kind === 'recording' || is.has(one.id) || !was.has(one.id))
+  return media.length === after.media.length ? after : { ...after, media }
+}
+
+export function removeMedia(project: Project, mediaId: Id): Project {
+  const media = need(project.media, mediaId, 'file')
+  const user = project.clips.find((clip) =>
+    [...clip.parts, ...clip.finish, ...clip.parts.flatMap((part) => part.effects)]
+      .some((one) => 'mediaId' in one && one.mediaId === mediaId))
+  if (user) throw new EditError(`${media.name} is used in ${user.name}. Remove it there first.`)
+  return updated(project, { media: without(project.media, mediaId, 'file') })
+}

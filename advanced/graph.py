@@ -128,30 +128,66 @@ class Graph:
 
     def _slow(self, video, slow):
         picture, sound = self.visit(slow.video)
+        before = slow.video
+        retimed = f"(PTS-STARTPTS)/{slow.factor}"
+        start, end = 0, before.length
+        if slow.when:
+            start, end = (before.position(time) for time in (slow.when.start, slow.when.end))
+            retimed = (f"'st(0,PTS-STARTPTS);if(lt(ld(0),{start}/TB),ld(0),"
+                       f"if(lt(ld(0),{end}/TB),{start}/TB+(ld(0)-{start}/TB)/{slow.factor},"
+                       f"ld(0)+({end}-{start})*(1/{slow.factor}-1)/TB))'")
         # The last frame has to be held too, which fps alone may not do, so
         # hold it for longer than needed and then keep the exact frame count.
         picture = self.add(
-            [picture], f"setpts=(PTS-STARTPTS)/{slow.factor},fps={video.fps},"
+            [picture], f"setpts={retimed},fps={video.fps},"
                        f"tpad=stop_mode=clone:stop_duration=1,"
                        f"trim=end_frame={frame_at(video.length, video.fps)}")
-        if sound:
-            # atempo can't go below half speed in one go.
-            tempos, left = [], slow.factor
-            while left < 0.5:
-                tempos.append("atempo=0.5")
-                left /= 0.5
-            tempos.append(f"atempo={left:.6f}")
-            # From a very short sound atempo makes nothing, and apad would then never end.
-            longer = "apad=pad_dur=0.2," if slow.video.length < 0.2 else ""
-            sound = self.add([sound], f"{longer}{','.join(tempos)},apad,"
-                                      f"atrim=end={video.length:.6f}")
+        if sound and not slow.when:
+            sound = self._slower(sound, slow.factor, before.length, video.length)
+        elif sound:
+            pieces = [(first, last) for first, last in
+                      ((0, start), (start, end), (end, before.length)) if last - first > 1e-6]
+            copies = (self.add([sound], f"asplit={len(pieces)}", outputs=len(pieces))
+                      if len(pieces) > 1 else [sound])
+            done = []
+            for copy, (first, last) in zip(copies, pieces):
+                length = last - first
+                copy = self.add([copy], f"atrim=start={first:.6f}:end={last:.6f},"
+                                        "asetpts=PTS-STARTPTS")
+                done.append(self._slower(copy, slow.factor, length, length / slow.factor)
+                            if first == start else
+                            self.add([copy], f"apad,atrim=end={length:.6f}"))
+            sound = (self.add(done, f"concat=n={len(done)}:v=0:a=1")
+                     if len(done) > 1 else done[0])
         return picture, sound
+
+    def _slower(self, sound, factor, length, wanted):
+        """Sound of this length, slowed to the wanted one without changing its pitch."""
+        # atempo can't go below half speed in one go.
+        tempos, left = [], factor
+        while left < 0.5:
+            tempos.append("atempo=0.5")
+            left /= 0.5
+        tempos.append(f"atempo={left:.6f}")
+        # From a very short sound atempo makes nothing, and apad would then never end.
+        longer = "apad=pad_dur=0.2," if length < 0.2 else ""
+        return self.add([sound], f"{longer}{','.join(tempos)},apad,"
+                                 f"atrim=end={wanted:.6f}")
 
     def _zoom(self, video, zoom):
         picture, sound = self.visit(zoom.video)
         size = video.width / zoom.amount, video.height / zoom.amount
-        return self.add([picture], f"{_crop(video, size, zoom.position)},"
-                                   f"scale={video.width}:{video.height},setsar=1"), sound
+        bigger = (f"{_crop(video, size, zoom.position)},"
+                  f"scale={video.width}:{video.height},setsar=1")
+        if not zoom.when:
+            return self.add([picture], bigger), sound
+        first, last = (round(video.position(time) * video.fps)
+                       for time in (zoom.when.start, zoom.when.end))
+        # Evenly timed first, because the frames are counted.
+        whole, part = self.add([picture], f"fps={video.fps},setsar=1,split", outputs=2)
+        part = self.add([part], bigger)
+        return self.add([whole, part], "overlay=enable="
+                                       f"'between(n,{first},{max(first, last - 1)})'"), sound
 
     def _vertical(self, video, vertical):
         before = vertical.video
