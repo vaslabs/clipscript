@@ -11,7 +11,8 @@ import {
   finishSpan, fitEffects, type Id, lengthened, MAX_PARTS, type Media, mediaProblem, newId,
   type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
-import { inBestOrder } from './steps.ts'
+import { cropShares } from './picture.ts'
+import { bestPlace, inBestOrder } from './steps.ts'
 import {
   clockOf, cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough, pacesThrough, slowedPace,
 } from './time.ts'
@@ -181,6 +182,23 @@ export function setShape(project: Project, clipId: Id, fit: Vertical['fit'] | nu
   return withClip(project, { ...clip, parts, finish })
 }
 
+type Crop = Extract<Effect, { type: 'crop' }>
+const isCrop = (effect: Effect): effect is Crop => effect.type === 'crop'
+
+/** Gives every cut the same crop, which takes the place of its own. */
+export function cropAll(project: Project, clipId: Id, { left, top, width, height }: Omit<Crop, 'id' | 'type'>): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const parts = clip.parts.map((part) => {
+    const old = part.effects.filter(isCrop)
+    const crop: Crop = { id: old[0]?.id ?? newId(), type: 'crop', left, top, width, height }
+    if (old.length === 1 && sameValues(old[0]!, crop)) return part
+    if (old.length === 1) return { ...part, effects: replaced<Effect>(part.effects, crop) }
+    const rest = part.effects.filter((one) => !isCrop(one))
+    return { ...part, effects: inserted<Effect>(rest, crop, bestPlace(rest, 'crop')) }
+  })
+  return parts.every((part, i) => part === clip.parts[i]) ? project : withClip(project, { ...clip, parts })
+}
+
 // Effects
 
 function effectsAt(project: Project, place: Place) {
@@ -221,6 +239,7 @@ function tidyEffect(effect: Effect): Effect {
     const { start, end } = effect.range
     return { ...effect, range: { start: floorToMillisecond(start), end: floorToMillisecond(end) } }
   }
+  if (effect.type === 'crop') return { ...effect, ...cropShares(effect) }
   return effect.type === 'fade-out'
     ? { ...effect, length: floorToMillisecond(effect.length) } : effect
 }

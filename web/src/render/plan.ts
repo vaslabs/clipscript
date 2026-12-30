@@ -14,15 +14,18 @@ import {
   type Clock, effectRange, exactCuts, firstFrameIn, floorToMillisecond, frameCounts, joinedLengthOf,
   type Pace, paceAfter, pacesThrough, type Rate, roundEven, tidyNumber, timescaleOf, watchedAt,
 } from '../model/time.ts'
+import { type Box, cropBox, evenSize, type Size, VERTICAL } from '../model/picture.ts'
 import { shownWords } from '../script/generate.ts'
 
-export type Box = { x: number; y: number; width: number; height: number }
-type Size = { width: number; height: number }
+export type { Box }
 
 /** One thing to do to the picture so far. `width` and `height` are its size afterwards. */
 export type Step =
-  /** Scale this part of the picture to the new size: a zoom, or a crop to a vertical video. */
-  | { type: 'crop'; from: Box } & Size
+  /**
+   * Scale this part of the picture to the new size: a zoom, or a crop to a vertical video. A crop
+   * that people make has their effect's id, and keeps its pixels.
+   */
+  | { type: 'crop'; id?: Id; from: Box } & Size
   /** The whole picture at `front`, over a blurred and darkened enlargement of `back`. */
   | { type: 'blur'; back: Box; front: Box } & Size
   /** The whole picture at `picture`, with black around it. */
@@ -98,7 +101,6 @@ const NOISE = 1e-6
 const MICROSECONDS = 1_000_000
 /** pipeline/join.py moves pictures this many microseconds earlier before matching them to a frame rate. */
 const JOIN_SHIFT = 833
-const VERTICAL = { width: 1080, height: 1920 }
 const SIDEWAYS = 11
 const UPWARDS = 8
 
@@ -169,7 +171,7 @@ function source({ start, end }: Range, media: Media): Stream {
   // The sound may go on for longer than the picture.
   if (media.duration !== undefined) last = Math.min(last, Math.round(media.duration * fps) - 1)
   return {
-    width: media.width, height: media.height, rate, fps, start: first / fps - start,
+    ...evenSize({ width: media.width, height: media.height }), rate, fps, start: first / fps - start,
     count: Math.max(1, last - first + 1), clock: [timescale, 1], ticks: (i) => tick(first + i) - from,
     at: (i) => ({
       part: 0, mediaId: media.id, sourceFrame: first + i, sourceTime: (first + i) / fps, steps: [],
@@ -280,6 +282,12 @@ function framesFor(times: Range, clock: PacedClock, fps: number): { start: numbe
   return { start, count: Math.max(1, frame(range.end) - start) }
 }
 
+function cropped(before: Stream, effect: Extract<Effect, { type: 'crop' }>): Stream {
+  const from = cropBox(effect, before)
+  const { width, height } = from
+  return change(before, () => ({ type: 'crop', id: effect.id, from, width, height }), { width, height })
+}
+
 function vertical(stream: Stream, how: 'blur' | Position): Stream {
   const { width, height } = VERTICAL
   const fill = {
@@ -297,13 +305,36 @@ function vertical(stream: Stream, how: 'blur' | Position): Stream {
   return change(stream, () => ({ type: 'blur', back, front, width, height }), VERTICAL)
 }
 
-function fit(stream: Stream, { width, height }: Size): Stream {
-  if (stream.width === width && stream.height === height) return stream
+/** The step that fits a picture into another size, or null if it has that size. */
+function fitting(stream: Size, { width, height }: Size): Step | null {
+  if (stream.width === width && stream.height === height) return null
   const picture = centered({
     width: Math.min(width, Math.round(height * stream.width / stream.height)),
     height: Math.min(height, Math.round(width * stream.height / stream.width)),
   }, { width, height })
-  return change(stream, () => ({ type: 'fit', picture, width, height }), { width, height })
+  return { type: 'fit', picture, width, height }
+}
+
+function fit(stream: Stream, size: Size): Stream {
+  const step = fitting(stream, size)
+  return step ? change(stream, () => step, size) : stream
+}
+
+/**
+ * The same clip, but with the picture that this crop gets, of this size, so that a part of it can
+ * be chosen. Cuts without the crop are shown finished.
+ */
+export function beforeCrop(plan: RenderPlan, id: Id, size: Size): RenderPlan {
+  const finished = fitting(plan, size)
+  return {
+    ...plan, width: size.width, height: size.height,
+    frameAt(n) {
+      const frame = plan.frameAt(n)
+      const at = frame.steps.findIndex((step) => step.type === 'crop' && step.id === id)
+      const steps = at < 0 ? [...frame.steps, ...(finished ? [finished] : [])] : frame.steps.slice(0, at)
+      return { ...frame, steps }
+    },
+  }
 }
 
 // Effects that change over time
@@ -386,6 +417,7 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
         break
       }
       case 'zoom': picture = zoom(picture, effect, clock); break
+      case 'crop': picture = cropped(picture, effect); break
       case 'vertical': picture = vertical(picture, effect.fit); break
       case 'text': picture = text(picture, effect, clock); break
       case 'shake': picture = shake(picture, effect, clock); break

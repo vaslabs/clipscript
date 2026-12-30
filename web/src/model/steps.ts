@@ -3,6 +3,7 @@
  * warnings all come from this list, so an effect is described only here.
  */
 import type { Clip, Effect, EffectType, Media, Position } from './project.ts'
+import { isWhole } from './picture.ts'
 import { formatTime } from './time.ts'
 
 export type NumberField = {
@@ -27,6 +28,8 @@ export type Field = NumberField | (
   /** `other`: the option that stands for every value that is not in the list. */
   | { kind: 'choice'; key: string; label: string; options: Option[]; other?: string }
   | { kind: 'list'; key: string; label: string; options: Option[] }
+  /** All of a crop: its frame, shape and numbers. */
+  | { kind: 'crop'; key: 'left'; label: string }
   | { kind: 'file'; key: 'mediaId'; label: string; file: 'music' | 'image' })
 
 type Of<T extends EffectType> = Extract<Effect, { type: T }>
@@ -97,6 +100,12 @@ export const STEPS: readonly Step[] = [
     summary: ({ factor }) => factor === 0.5 ? 'half speed' : `${times(factor)} speed`,
     note: ({ factor }) => factor < 0.3
       ? 'Very slow parts look choppy, because frames are repeated.' : undefined,
+  }),
+  step<'crop'>({
+    type: 'crop', name: 'Crop', about: 'Keeps only a part of the picture.',
+    cut: 'shown', clip: 'more', once: true, inBrowser: true,
+    fields: [{ kind: 'crop', key: 'left', label: 'Part' }],
+    summary: (crop) => isWhole(crop) ? 'whole picture' : `${percent(crop.width)} × ${percent(crop.height)}`,
   }),
   step<'zoom'>({
     type: 'zoom', name: 'Zoom', about: 'Makes the picture bigger, towards one side.',
@@ -184,7 +193,7 @@ export const stepOf = (type: EffectType): Step => BY_TYPE.get(type)!
 const rank = (type: EffectType) => STEPS.indexOf(stepOf(type))
 
 /** The buttons, most wanted first. */
-const BUTTONS: EffectType[] = ['text', 'slow', 'zoom', 'music', 'logo', 'fade-out', 'mute',
+const BUTTONS: EffectType[] = ['text', 'slow', 'zoom', 'crop', 'music', 'logo', 'fade-out', 'mute',
   'volume', 'denoise', 'shake', 'black-and-white', 'vhs']
 
 export function offered(where: 'cut' | 'clip', more: boolean): Step[] {
@@ -233,6 +242,7 @@ export function inBestOrder(effects: readonly Effect[]): Effect[] {
 export type Warning = { text: string; fix?: 'sort' | 'shape' }
 
 const TOUCHES: Partial<Record<EffectType, { other: 'text' | 'music'; does: string }>> = {
+  crop: { other: 'text', does: 'Crop also cuts into the text' },
   vertical: { other: 'text', does: 'Vertical also shrinks or crops the text' },
   shake: { other: 'text', does: 'Shake also moves the text' },
   vhs: { other: 'text', does: 'Old tape also changes the text' },
@@ -270,7 +280,7 @@ export function orderWarning(clip: Clip, effects: readonly Effect[], index: numb
   const { type } = effect
   const above = effects.slice(0, index)
   const touches = TOUCHES[type]
-  if (touches) {
+  if (touches && !(effect.type === 'crop' && isWhole(effect))) {
     const { other, does } = touches
     const inCuts = effects === clip.finish
       && clip.parts.some((part) => part.effects.some(counts(other)))

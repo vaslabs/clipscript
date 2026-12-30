@@ -76,12 +76,12 @@ test('values are read as people type them, and refused in their own units', () =
 })
 
 test('cuts and the whole clip offer what suits them', () => {
-  expect(offered('cut', false).map((one) => one.name)).toEqual(['Text', 'Slow', 'Zoom', 'Mute'])
-  expect(offered('cut', true).slice(4).map((one) => one.name))
+  expect(offered('cut', false).map((one) => one.name)).toEqual(['Text', 'Slow', 'Zoom', 'Crop', 'Mute'])
+  expect(offered('cut', true).slice(5).map((one) => one.name))
     .toEqual(['Volume', 'Reduce noise', 'Shake', 'Black and white', 'Old tape'])
   expect(offered('clip', false).map((one) => one.name)).toEqual(['Text', 'Music', 'Logo', 'Fade out'])
   expect(offered('clip', true).slice(4).map((one) => one.name))
-    .toEqual(['Mute', 'Volume', 'Reduce noise', 'Black and white', 'Old tape'])
+    .toEqual(['Crop', 'Mute', 'Volume', 'Reduce noise', 'Black and white', 'Old tape'])
 })
 
 test('a new effect goes where it works best, and never causes a warning', () => {
@@ -135,6 +135,11 @@ test('effects that are never there together are no reason to warn', () => {
   expect(warn(words(), make('vhs', at(3, 4)))).toMatch(/^Old tape also changes/)
   expect(warn(make('music'), make('mute', at(3, 4)))).toMatch(/^Mute also silences/)
   expect(warn(make('fade-out'), make('vhs', at(1, 2)))).toBe('Fade out usually comes last.')
+})
+
+test('a crop warns about text before it, unless it keeps everything', () => {
+  expect(warn(words(), make('crop'))).toBeUndefined()
+  expect(warn(words(), make('crop', { width: 0.5 }))).toBe('Crop also cuts into the text above it.')
 })
 
 test('text without words yet is no reason to warn', () => {

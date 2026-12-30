@@ -1,6 +1,6 @@
 /** Videos saved in the browser are the ones that ./make-video.sh makes of the same clip. */
 import { join } from 'node:path'
-import type { Media } from '../../src/model/project.ts'
+import type { Effect, Media } from '../../src/model/project.ts'
 import { planClip } from '../../src/render/plan.ts'
 import { makeRecording, numbersIn, run, soundIn } from '../media.ts'
 import { temporaryFolder } from '../reference/command-line.ts'
@@ -14,6 +14,8 @@ const media: Media[] = [
   { ...match, id: 'numbers', name: 'numbers.mkv', duration: 8 },
   { ...match, id: 'moving', name: 'moving.mp4', duration: 8 },
   { ...match, id: 'tv', name: 'tv.mp4', duration: 8, width: 1280, height: 720, fps: [30000, 1001] },
+  { ...match, id: 'odd', name: 'odd.mp4', duration: 4, width: 853, height: 481, fps: [30, 1] },
+  { ...match, id: 'phone', name: 'phone.mp4', duration: 4, width: 720, height: 1280, fps: [30, 1] },
   { ...track, id: 'music', name: 'music.wav', duration: 30 },
   { ...badge, id: 'logo', name: 'logo.png' },
 ]
@@ -24,6 +26,11 @@ test.beforeAll(() => {
   makeRecording(files['numbers.mkv']!, 8)
   makeMoving(files['moving.mp4']!, 8, '60', '1920x1080')
   makeMoving(files['tv.mp4']!, 8, '30000/1001', '1280x720')
+  makeMoving(files['odd.mp4']!, 4, '30', '853x481', 'yuv444p')
+  // Phones store upright pictures lying down, and say how to turn them.
+  makeMoving(files['lying.mp4'] = join(folder.path, 'lying.mp4'), 4, '30', '1280x720')
+  run('ffmpeg', ['-v', 'error', '-y', '-display_rotation', '90', '-i', files['lying.mp4'], '-c', 'copy', files['phone.mp4']!])
+  delete files['lying.mp4']
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*(300*t+25*t*t))':s=44100:d=30", files['music.wav']!])
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:d=1', '-frames:v', '1', files['logo.png']!])
 })
@@ -37,6 +44,8 @@ type Compared = Case & {
   /** Slow motion is stretched by other means, so waves don't match one by one. */
   stretched?: true
 }
+const crop = (left: number, top: number, width: number, height: number, id = 'k'): Effect =>
+  ({ id, type: 'crop', left, top, width, height })
 const CASES: Compared[] = [
   { name: 'cuts', numbers: '1920:1080:0:0',
     parts: [cut('numbers', 1, 2.5), cut('numbers', 0.517, 1.733), cut('numbers', 6, 7.95)] },
@@ -70,6 +79,19 @@ const CASES: Compared[] = [
     { id: 'z', type: 'zoom', amount: 1.5, position: 'left', range: { start: 1.5, end: 2.5 } },
     { id: 'k', type: 'shake', range: { start: 2, end: 2.6 }, strength: 0.03 },
     { id: 'v', type: 'vhs', strength: 0.5, range: { start: 1.8, end: 3 } }])] },
+  { name: 'crop', parts: [cut('moving', 1, 3, [crop(0.25, 0.1, 0.5, 0.8)])] },
+  { name: 'crop-more', parts: [cut('moving', 1, 3, [crop(0.3333, 0, 0.3333, 0.96),
+    { id: 'z', type: 'zoom', amount: 1.7, position: 'left', range: { start: 1.5, end: 2.5 } }, text('t', 'Ho')]),
+  cut('moving', 4, 5, [{ id: 's', type: 'slow', factor: 0.5 }, crop(0.05, 0.02, 0.3333, 0.96)])], stretched: true },
+  { name: 'crop-shapes', parts: [cut('moving', 1, 2, [crop(0.1, 0.2, 0.45, 0.55), text('t', 'Skill issue')]), cut('moving', 2, 3),
+    cut('tv', 1, 2, [crop(0.5, 0, 0.2, 1)])] },
+  { name: 'crop-vertical', parts: [cut('moving', 1, 2, [crop(0.1, 0, 0.6, 0.9), { id: 'v', type: 'vertical', fit: 'blur' }]),
+    cut('moving', 2, 3, [crop(0.4, 0.1, 0.6, 0.9), { id: 'w', type: 'vertical', fit: 'left' }, text('t', 'Hi')])] },
+  { name: 'crop-clip', parts: [cut('moving', 1, 2, [{ id: 'v', type: 'vertical', fit: 'center' }]), cut('tv', 2, 3)],
+    finish: [crop(0, 0.25, 1, 0.5), crop(0.1, 0.1, 0.8, 0.7, 'l')] },
+  { name: 'crop-odd', parts: [cut('odd', 1, 2, [crop(0.25, 0.1, 0.5, 0.8)])] },
+  { name: 'crop-phone', parts: [cut('phone', 1, 2, [crop(0.1, 0.5, 0.8, 0.25)])] },
+  { name: 'crop-small', parts: [cut('tv', 1, 2, [crop(0.7, 0.7, 0.05, 0.09)])] },
   { name: 'tape', similar: true, parts: [cut('moving', 1, 4)], finish: [{ id: 'v', type: 'vhs', strength: 0.5 }] },
 ]
 

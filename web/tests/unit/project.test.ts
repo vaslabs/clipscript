@@ -127,6 +127,11 @@ test.each<[string, (project: any) => void]>([
   ...(['mute', 'black-and-white', 'vhs', 'volume'] as const).flatMap((type): [string, (p: any) => void][] => [
     [`${type} past the end`, finish({ type, strength: 0.5, amount: 2, range: { start: 9, end: 10 } })],
     [`a backwards ${type}`, finish({ type, strength: 0.5, amount: 2, range: { start: 2, end: 1 } })]]),
+  ['a crop without a height', finish({ type: 'crop', left: 0, top: 0, width: 1 })],
+  ['a crop from -0.1', finish({ type: 'crop', left: -0.1, top: 0, width: 1, height: 1 })],
+  ['a crop 1.1 wide', finish({ type: 'crop', left: 0, top: 0, width: 1.1, height: 1 })],
+  ['a crop past the right', finish({ type: 'crop', left: 0.6, top: 0, width: 0.5, height: 1 })],
+  ['a crop past the bottom', finish({ type: 'crop', left: 0, top: 0.6, width: 1, height: 0.5 })],
   ['volume effect 10.1', finish({ type: 'volume', amount: 10.1 })],
 ])('%s is refused', (_, change) => {
   expect(refusal(change)).toMatch(/^This project is damaged: .+\.$/)
@@ -151,6 +156,8 @@ test('the limits themselves are allowed', () => {
     { id: 't', type: 'black-and-white', range: { start: 9, end: 100 } },
     { id: 'u', type: 'vhs', strength: 0.5, range: { start: 1, end: 2 } },
     { id: 'v', type: 'volume', amount: 2, range: { start: 1, end: 2 } },
+    { id: 'w', type: 'crop', left: 0, top: 0, width: 1, height: 1 },
+    { id: 'x', type: 'crop', left: 0.7, top: 0.1, width: 0.3, height: 0.9 },
   ]
   const parts = Array.from({ length: MAX_PARTS }, (_, i) => part(`q${i}`, i, i + 1))
   const project = projectWith([{ id: 'full', name: 'Full', parts, finish: effects }])

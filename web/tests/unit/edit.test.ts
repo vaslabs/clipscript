@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  addClip, addEffect, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
+  addClip, addEffect, cropAll, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
   movePart, removeClip, removeEffect, removeMedia, removePart, renameClip, renameProject,
   retimePart, setShape, updateMedia,
 } from '../../src/model/edit.ts'
@@ -213,6 +213,29 @@ const vertical = (id: string, fit: string) => ({ id, type: 'vertical', fit }) as
 const clipWith = (...lists: Effect[][]) => projectWith([{
   id: 'goal', name: 'Goal', finish: [], parts: lists.map((list, i) => part(`q${i}`, 1, 5, list)),
 }])
+
+test('every cut gets the same crop, in place of its own and before what comes later', () => {
+  const part1 = { left: 0.1, top: 0, width: 0.5, height: 1 }
+  const crop = (id: string, left: number): Effect => ({ id, type: 'crop', ...part1, left })
+  const zoom: Effect = { id: 'z', type: 'zoom', amount: 2, position: 'center' }
+  const project = projectWith([{ id: 'c', name: 'C', finish: [], parts: [part('p', 1, 5, [crop('a', 0.1)]),
+    part('q', 1, 5, [{ id: 's', type: 'slow', factor: 0.5 }, zoom, text('t', 'Hi')]),
+    part('r', 1, 5, [crop('b', 0.3), crop('d', 0.4)])] }])
+  const next = cropAll(project, 'c', part1)
+  const lists = next.clips[0]!.parts.map(({ effects }) => effects)
+  expect(lists.map((all) => all.map(({ type }) => type))).toEqual([['crop'], ['slow', 'crop', 'zoom', 'text'], ['crop']])
+  for (const all of lists) expect(all.find(({ type }) => type === 'crop')).toMatchObject(part1)
+  expect(parseProject(next)).toEqual(next)
+  expect(cropAll(next, 'c', part1)).toBe(next)
+})
+
+test('a crop is kept as the script has it', () => {
+  const project = addEffect(goal(), p1, newEffect('crop', { span: { start: 0, end: 1 } }))
+  const { id } = project.clips[0]!.parts[0]!.effects.at(-1)!
+  const next = changeEffect(project, p1, id, { left: 1 / 3, width: 2 / 3 })
+  expect(next.clips[0]!.parts[0]!.effects.at(-1)).toEqual({ id, type: 'crop', left: 0.333333, top: 0, width: 0.666667, height: 1 })
+  expect(() => changeEffect(project, p1, id, { width: 1.2 })).toThrow(EditError)
+})
 
 describe('the shape of a clip', () => {
   const slow: Effect = { id: 's', type: 'slow', factor: 0.5 }

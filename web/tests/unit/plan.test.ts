@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Effect, Media, Part } from '../../src/model/project.ts'
-import { planClip, type RenderPlan, type Step } from '../../src/render/plan.ts'
+import { beforeCrop, planClip, type RenderPlan, type Step } from '../../src/render/plan.ts'
 import { heardIn } from '../../src/render/save.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
@@ -119,6 +119,38 @@ test('steps keep their order, each with the size of the picture it gets', () => 
     { type: 'crop', from: { x: 656, y: 0, width: 608, height: 1080 }, width: 1080, height: 1920 },
     { type: 'text', id: 'u', width: 1080, height: 1920 },
   ])
+})
+
+const crop: Effect = { id: 'k', type: 'crop', left: 0.25, top: 0.1, width: 0.5, height: 0.8 }
+
+test('a crop keeps its pixels and gives the video its shape', () => {
+  const made = plan([part('a', 1, 2, [crop, { id: 'z', type: 'zoom', amount: 2, position: 'right' }]), part('b', 1, 2)])
+  expect(made).toMatchObject({ width: 960, height: 864 })
+  expect(made.frameAt(0).steps).toEqual([
+    { type: 'crop', id: 'k', from: { x: 480, y: 108, width: 960, height: 864 }, width: 960, height: 864 },
+    { type: 'crop', from: { x: 480, y: 216, width: 480, height: 432 }, width: 960, height: 864 }])
+  expect(step(made, 60, 'fit')!.picture).toEqual({ x: 0, y: 162, width: 960, height: 540 })
+})
+
+test('an odd recording is used without its last row and column', () => {
+  const odd: Media = { ...match, id: 'odd', name: 'odd.mkv', width: 321, height: 181 }
+  const made = plan([{ ...part('a', 1, 2, [crop]), mediaId: 'odd' }], [], [odd])
+  expect(step(made, 0, 'crop')!.from).toEqual({ x: 80, y: 18, width: 160, height: 144 })
+  expect(plan([{ ...part('a', 1, 2), mediaId: 'odd' }], [], [odd])).toMatchObject({ width: 320, height: 180 })
+})
+
+test('while its part is chosen, a crop and what comes after it are left out', () => {
+  const zoom: Effect = { id: 'z', type: 'zoom', amount: 2, position: 'right' }
+  const made = plan([part('a', 1, 2), part('b', 1, 2, [zoom, crop, text('t', 'Hi')])], [text('u', 'Ho')])
+  const before = beforeCrop(made, 'k', { width: 1920, height: 1080 })
+  expect(before).toMatchObject({ width: 1920, height: 1080, frameCount: 120 })
+  expect(before.frameAt(60).steps.map(({ type }) => type)).toEqual(['crop'])
+  expect(before.frameAt(60).steps[0]).not.toHaveProperty('id')
+  expect(before.frameAt(0).steps.map(({ type }) => type)).toEqual(['text'])
+  const tall = plan([part('a', 1, 2, [{ id: 'v', type: 'vertical', fit: 'center' }]), part('b', 1, 2, [crop])])
+  const wide = beforeCrop(tall, 'k', { width: 1920, height: 1080 })
+  expect(wide.frameAt(0).steps.at(-1)).toMatchObject({ type: 'fit', width: 1920, height: 1080 })
+  expect(wide.frameAt(60).steps).toEqual([])
 })
 
 test('a vertical video over its own blur', () => {

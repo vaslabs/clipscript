@@ -6,6 +6,7 @@
  * its final size, and nothing is scaled twice. That is also why a small preview is quick.
  */
 import type { VideoSample } from 'mediabunny'
+import { evenSize } from '../model/picture.ts'
 import type { Id } from '../model/project.ts'
 import {
   Backdrop, Captions, type Context, dim, drawLogo, fontIsReady, free, GRAY, newCanvas, on, type Place,
@@ -225,7 +226,7 @@ export class Painter {
       return
     }
     const before = steps.slice(0, -1)
-    const size = sizeAfter(before) ?? sizeOf(picture)
+    const size = sizeAfter(before) ?? evenSize(sizeOf(picture))
     const paint = (at: Place, box: Box) => this.#paint(context, before, picture, at, box, n, filter)
     switch (step.type) {
       case 'crop': paint(filling(step.from, on(place, whole(step))), visible); break

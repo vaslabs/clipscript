@@ -7,6 +7,7 @@ import { effectTrouble } from '../script/generate.ts'
 import {
   add, addWithFile, bringBack, chosenPlace, effectsIn, fix, focusRow, move, openEffect, remove, reshape,
 } from './panel.ts'
+import { OtherShapes } from './Crop.tsx'
 import { Choice, Fields } from './Fields.tsx'
 import { cameByMouse, focusOn, focusRowOf } from './focus.ts'
 import { Icon } from './icons.tsx'
@@ -24,6 +25,7 @@ export function Effects() {
       {!readOnly.value && <Buttons key={place.partId} inCut={place.partId !== undefined} />}
       {!readOnly.value && place.partId && <WholeButtons clipId={place.clipId} />}
       {effects.length > 0 && <List key={place.partId ?? place.clipId} place={place} effects={effects} />}
+      <OtherShapes />
     </div>
   )
 }

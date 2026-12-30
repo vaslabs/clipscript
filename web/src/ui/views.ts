@@ -5,10 +5,12 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals'
 import type { Clip, Effect, Id, Media, Position, Project } from '../model/project.ts'
 import type { Recording } from '../media/source.ts'
-import { planClip } from '../render/plan.ts'
+import { sizeBefore } from '../model/picture.ts'
+import { beforeCrop, planClip } from '../render/plan.ts'
 import type { PreviewFiles } from '../render/preview.ts'
 import { effectTrouble, ScriptProblem } from '../script/generate.ts'
 import { whyNoScript } from '../script/why.ts'
+import { framed, framedId } from './cropping.ts'
 import * as finished from './finished.ts'
 import { type Music, openExtra } from './extras.ts'
 import { missing } from './kept.ts'
@@ -148,11 +150,17 @@ async function openAll(media: readonly Media[], { openMusic }: Engine): Promise<
 function planned(from: Project, of: Clip): Shown | null {
   try { return planOf(from, of) } catch { return null }
 }
-const planOf = (from: Project, of: Clip): Shown =>
-  ({ plan: planClip(withoutTrouble(from, of), of.id), cuts: of.parts.map((one) => one.id) })
+/** While the part of a crop is chosen, the picture that it crops is shown. */
+function planOf(from: Project, of: Clip): Shown {
+  const usable = withoutTrouble(from, of)
+  const plan = planClip(usable, of.id)
+  const chosen = framed.value
+  const size = chosen && sizeBefore(usable, chosen.place, chosen.crop.id)
+  return { plan: size ? beforeCrop(plan, chosen.crop.id, size) : plan, cuts: of.parts.map((one) => one.id) }
+}
 
 /** What the engine was given last. */
-let shown: { from: Project; of: Clip; file: Recording; missing: ReadonlySet<Id> } | null = null
+let shown: { from: Project; of: Clip; file: Recording; missing: ReadonlySet<Id>; framed: Id | undefined } | null = null
 let round = 0
 
 async function refresh(from: Project, of: Clip, file: Recording): Promise<void> {
@@ -178,9 +186,10 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
     for (const id of opened.keys()) if (!from.media.some((one) => one.id === id)) opened.delete(id)
 
     const isNew = shown?.from !== from || shown.of !== of || shown.file !== file || shown.missing !== missing.value
+      || shown.framed !== framedId.value
     if (isNew || !finished.isReady()) {
       const other = shown !== null && shown.of.id !== of.id
-      shown = { from, of, file, missing: missing.value }
+      shown = { from, of, file, missing: missing.value, framed: framedId.value }
       const files: PreviewFiles = {
         recordings: new Map([[recording.value!.id, file]]),
         logos: new Map(extras.flatMap(({ id }) => {
@@ -215,7 +224,8 @@ function withoutTrouble(from: Project, of: Clip): Project {
   let all = true
   const usable = (effects: Effect[], partId?: Id) => effects.filter((one) => {
     if ('mediaId' in one) return Boolean(opened.get(one.mediaId))
-    if (one.type !== 'text') return true
+    // The one whose part is chosen has to stay, so that it can be put right.
+    if (one.id === framedId.value) return true
     const fine = effectTrouble(from, { clipId: of.id, ...(partId && { partId }) }, one.id) === null
     all &&= fine
     return fine
@@ -265,7 +275,7 @@ effect(() => {
     return
   }
   const [from, of] = [project.value, clip.value]
-  void [missing.value, openEffect.value, selected.value]
+  void [missing.value, openEffect.value, selected.value, framedId.value]
   untracked(() => {
     if (!file || !from || !of) return forget()
     // Without cuts there is nothing to show.

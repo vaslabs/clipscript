@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { type Media, ProjectError } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
-import { whyNoScript } from '../script/why.ts'
+import { kindAt, whyNoScript } from '../script/why.ts'
 import { openExtra } from './extras.ts'
 import { broken, listed, missingIn } from './kept.ts'
 import { scriptOf, showSpot, spotsOf } from './panel.ts'
@@ -151,7 +151,7 @@ function NoScript({ all }: { all: boolean }) {
         return (
           <li key={one.id}><b>{one.name}</b>: {whyNoScript(one, problem)}{at && <> <button class="link"
             onClick={() => { close(); showSpot(one.id, at) }}>
-            Show this {at.effectId ? 'text' : 'cut'}</button></>}</li>
+            Show this {kindAt(one, at)}</button></>}</li>
         )
       })}</ul>
     </div>

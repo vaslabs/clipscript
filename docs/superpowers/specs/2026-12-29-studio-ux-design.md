@@ -135,7 +135,7 @@ The list is titled "Effects, applied from top to bottom". Selecting one opens it
 
 A new effect is placed before the first one that should come after it:
 
-`denoise, volume, mute, slow, zoom, vertical, black-and-white, shake, vhs, logo, text, music, fade-out`
+`denoise, volume, mute, slow, crop, zoom, vertical, black-and-white, shake, vhs, logo, text, music, fade-out`
 
 People can still reorder freely. When the order is probably wrong, the row says what will happen and offers *Fix the order*, which sorts that list as above and can be undone.
 
@@ -144,14 +144,15 @@ People can still reorder freely. When the order is probably wrong, the row says 
 | vertical, shake or vhs after text | "Vertical also changes the text above it." |
 | mute or denoise after music | "Mute also affects the music above it." |
 | anything after fade-out | "Runs after the fade out, so the end won't be fully dark or silent." |
+| crop after text, unless it keeps the whole picture | "Crop also cuts into the text above it." |
 | whole-clip vertical, with text in cuts | "Vertical also shrinks or crops the text in your cuts." *Fix the order* moves it into every cut. |
 
-Names on screen: Text, Slow, Zoom, Vertical, Mute, Volume, Reduce noise, Black and white, Shake, Old tape, Logo, Music, Fade out.
+Names on screen: Text, Slow, Zoom, Crop, Vertical, Mute, Volume, Reduce noise, Black and white, Shake, Old tape, Logo, Music, Fade out.
 
 | | Visible | Under *More* |
 |---|---|---|
-| Cut | Text, Slow, Zoom, Mute | Volume, Reduce noise, Shake, Black and white, Old tape |
-| Whole clip | Shape, Text, Music, Logo, Fade out | Mute, Volume, Reduce noise, Black and white, Old tape |
+| Cut | Text, Slow, Zoom, Crop, Mute | Volume, Reduce noise, Shake, Black and white, Old tape |
+| Whole clip | Shape, Text, Music, Logo, Fade out | Crop, Mute, Volume, Reduce noise, Black and white, Old tape |
 
 An imported project may hold others, such as a whole-clip zoom. Show and edit those normally.
 
@@ -164,6 +165,15 @@ The reason: whole-clip steps run after `join`, so a whole-clip `vertical` runs a
 Changing *Shape* or *Picture* for all cuts keeps the side of each cut. If a change takes a side away, the message says so, and the side comes back when the screen is filled again.
 
 If cuts differ, *Shape* selects neither option and says "Set per cut".
+
+### Choosing the part to keep
+
+*Crop* starts with the whole picture framed. Dragging over a part frames it; dragging inside moves it, and eight handles resize it. The rest is dimmed. The frame is there while the crop's settings are open, and *Done* or Enter closes them.
+
+- **Where:** on the recording, if that is the picture being cropped. After a zoom or in a vertical clip it isn't, so the frame is only in the finished clip, and *Show it* leads there.
+- **Shape:** Free, Original, 9:16, 1:1, 4:5, 16:9. A shape stays while dragging, as near as even sizes allow. It isn't saved, only the part is.
+- **Keyboard:** Tab reaches the part and then its bottom right corner. Arrows move by 1%, with Shift by 10%. The numbers can be typed too.
+- **Different shapes:** the first cut sets the shape of the clip, and others get black bars. The panel says so, and *Crop all cuts the same* solves it.
 
 ### Where new text goes
 

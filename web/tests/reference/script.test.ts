@@ -36,7 +36,7 @@ describe('the real check.sh', () => {
     const projects = Array.from({ length: 50 }, () => randomProject(random, media))
     const used = new Set(projects.flatMap((project) => [...project.clips[0]!.finish,
       ...project.clips[0]!.parts.flatMap((one) => one.effects)]).map((effect) => effect.type))
-    expect(used.size).toBe(13)
+    expect(used.size).toBe(14)
     const outcomes = await inParallel(projects, (project, i) => check(`random-${i}`, project))
     outcomes.forEach(({ ok, output, script }, i) => {
       expect(ok, `${output}\n${script}`).toBe(true)

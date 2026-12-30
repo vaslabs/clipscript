@@ -75,8 +75,8 @@ function inWords(effects: readonly Effect[]): string {
       : stepOf(one.type).name.toLowerCase()).join(', ')
 }
 
-const NEEDS_CHANGE = '. A text needs a change'
-const Trouble = () => <span class="warn" title="A text here needs a change"><Icon name="warn" /></span>
+const needsChange = (what: 'text' | 'crop' | null) => what ? `. A ${what} needs a change` : ''
+const Trouble = ({ what }: { what: string }) => <span class="warn" title={`A ${what} here needs a change`}><Icon name="warn" /></span>
 
 function Whole({ of }: { of: Clip }) {
   const chosen = wholeChosen.value
@@ -88,12 +88,12 @@ function Whole({ of }: { of: Clip }) {
     <div class={`cut ${chosen ? 'sel' : ''}`}>
       <button class="pick" aria-current={chosen} disabled={!of.parts.length} onClick={pickWhole}
         tabIndex={chosen ? 0 : -1} onKeyDown={(event) => { if (!chosen) chooseFor(event, pickWhole) }}
-        aria-label={`Whole clip, ${length}${has && `, ${has}`}${trouble ? NEEDS_CHANGE : ''}`}>
+        aria-label={`Whole clip, ${length}${has && `, ${has}`}${needsChange(trouble)}`}>
         <span>
           <span class="row"><b class="grow">Whole clip</b>
             <span class="num clipc" data-testid="length">{length}</span></span>
           {of.parts.length > 0 && <span class="small dim ell line">
-            {trouble && <Trouble />}{has || 'shape, music, fade out'}</span>}
+            {trouble && <Trouble what={trouble} />}{has || 'shape, music, fade out'}</span>}
         </span>
       </button>
     </div>
@@ -146,13 +146,13 @@ function Cut({ part, index, total }: { part: Part; index: number; total: number 
         tabIndex={chosen ? 0 : -1}
         onKeyDown={(event) => { if (!chosen) chooseFor(event, () => pick(part.id)) }}
         aria-label={`Cut ${number}, ${from} to ${to}, plays for ${plays}${has && `, ${has}`}${
-          trouble ? NEEDS_CHANGE : ''}`}>
+          needsChange(trouble)}`}>
         <span class="th"><Picture at={part.start} /><b class="num">{number}</b></span>
         <span class="grow">
           <span class="num times-of" title={`${from} – ${to}`}>
             {shortTime(part.start)} – {shortTime(part.end)}</span>
           <span class="small dim ell line">
-            {trouble && <Trouble />}
+            {trouble && <Trouble what={trouble} />}
             {plays}{has && ` · ${has}`}</span>
         </span>
       </button>

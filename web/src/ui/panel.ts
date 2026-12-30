@@ -113,9 +113,11 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
     sayChanged(LASTING.has(type) ? range
       ? `${name} added from ${formatTime(range.start)} to ${formatTime(range.end)}.`
       : `${name} added to the whole ${where}.`
-      : timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
+      : timed && moved ? `${name} added at the start of the ${where}.`
+        : type === 'crop' ? 'Crop added. Drag over the part to keep.' : `${name} added.`,
       before, place.partId)
-    if (finished.view.value === 'recording' && !SOUND.has(type)) note.value = { ...note.value!, see: 'clip' }
+    // The frame of a crop is on the picture already.
+    if (finished.view.value === 'recording' && !SOUND.has(type) && type !== 'crop') note.value = { ...note.value!, see: 'clip' }
   })
 }
 
@@ -365,7 +367,7 @@ export function reshape(to: Shaping): void {
   const [from, before] = [project.value!, clip.value!]
   if (!edit((now) => shaped(now, before.id, to))) return
   const lost = clip.value!.parts.findIndex(({ id }) =>
-    troubleIn(project.value!, clip.value!, id) && !troubleIn(from, before, id))
+    troubleIn(project.value!, clip.value!, id) === 'text' && !troubleIn(from, before, id))
   say(SHAPED[to] + lostSides(before, clip.value!)
     + (lost < 0 ? '' : ` A text in cut ${lost + 1} no longer fits.`), { undo: true })
 }
@@ -380,11 +382,11 @@ export function fix(place: Place, effect: Effect, how: Warning['fix']): void {
 
 // Problems
 
-/** True if a text in a cut, or on the whole clip, would stop the script. */
-export function troubleIn(from: Project, of: Clip, partId?: Id): boolean {
+/** What would stop the script in a cut, or on the whole clip, or null. */
+export function troubleIn(from: Project, of: Clip, partId?: Id): 'text' | 'crop' | null {
   const place = { clipId: of.id, ...(partId && { partId }) }
-  return effectsIn(of, place).some((one) =>
-    one.type === 'text' && effectTrouble(from, place, one.id) !== null)
+  const found = effectsIn(of, place).find((one) => effectTrouble(from, place, one.id) !== null)
+  return found ? found.type === 'crop' ? 'crop' : 'text' : null
 }
 
 /** The script of a clip, or why there is none. */

@@ -202,10 +202,11 @@ export const levelOf = (sound: Float32Array, from = 0, to = sound.length) =>
 const RISING = '0.5*sin(2*PI*(200*t+60*t*t))'
 
 /** Colorful pictures that move, with a rising tone. */
-export function makeMoving(path: string, seconds: number, rate: string, size: string): void {
+export function makeMoving(path: string, seconds: number, rate: string, size: string,
+  pixels = 'yuv420p'): void {
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=${size}:r=${rate}:d=${seconds}`,
     '-f', 'lavfi', '-i', `aevalsrc='${RISING}|0.6*${RISING}':s=48000:d=${seconds}`,
-    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    '-vf', `scale=out_color_matrix=bt709:out_range=tv,format=${pixels}`,
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-c:a', 'aac', '-b:a', '192k', path])
 }

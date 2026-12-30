@@ -8,7 +8,7 @@ import {
   newClip, newEffect, newPart, newProject, POSITIONS, type Project, TEXT_SIZES,
 } from '../../src/model/project.ts'
 
-const TYPES: EffectType[] = ['slow', 'zoom', 'vertical', 'text', 'music', 'mute', 'denoise',
+const TYPES: EffectType[] = ['slow', 'zoom', 'crop', 'vertical', 'text', 'music', 'mute', 'denoise',
   'fade-out', 'black-and-white', 'logo', 'shake', 'vhs', 'volume']
 const WORDS = ['Skill issue', 'say "what"', 'back\\slash', '; not (a comment', 'two\nlines', 'Très bien!',
   'Ещё раз', '100% [real]', 'Again.', '  ']
@@ -55,6 +55,10 @@ export function randomProject(random: () => number, media: Media[]): Project {
       case 'zoom': {
         const position = pick(POSITIONS)
         return { amount: from(1, 10), position, ...(position.startsWith('top') && { range: undefined }) }
+      }
+      case 'crop': {
+        const [width, height] = [from(0.5, 1), from(0.5, 1)]
+        return { width, height, left: from(0, 1 - width), top: from(0, 1 - height) }
       }
       case 'vertical': return { fit: pick(['blur', ...POSITIONS]) }
       case 'text': return {
