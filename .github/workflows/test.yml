@@ -1,7 +1,8 @@
-# Runs the tests on every push and pull request.
+# Runs the tests on every pull request, and on main after merging.
 name: Tests
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
