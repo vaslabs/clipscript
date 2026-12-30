@@ -1,9 +1,10 @@
 /** The timeline of the finished clip. All of it is always in view. */
 import { useSignalEffect } from '@preact/signals'
 import { useRef } from 'preact/hooks'
-import { formatTime } from '../model/time.ts'
+import { floorToMillisecond, formatTime, joinedLengthOf } from '../model/time.ts'
+import { EffectBar, timedEffect } from './EffectBar.tsx'
 import { frame, goTo, plan, playing, time } from './finished.ts'
-import { firstsOf } from './moments.ts'
+import { firstsOf, framesOf, momentAt } from './moments.ts'
 import { openIn } from './panel.ts'
 import { clip, leaveCut, pick, project, selected } from './studio.ts'
 import { clamp, follow, Marks } from './Timeline.tsx'
@@ -44,7 +45,7 @@ export function ClipTimeline() {
       {now ? <Ruler length={now.duration} /> : <div class="lane ruler" />}
       <div class="g">Cuts</div>
       <div class="lane" data-testid="clip-cuts" onPointerDown={now ? scrub : undefined}>
-        {now && <><CutBlocks /><Playhead /></>}
+        {now && <><CutBlocks /><TimedBar /><Playhead /></>}
       </div>
     </>
   )
@@ -92,6 +93,39 @@ function CutBlocks() {
         )
       })}
     </>
+  )
+}
+
+/** The open effect. Its times are read from the frames, because slow motion stretches them. */
+function TimedBar() {
+  const timed = timedEffect()
+  const now = plan.value!
+  const { media } = project.value!
+  const of = clip.value!
+  const frames = timed && framesOf(now, of, media, timed.place, timed.effect.id)
+  if (!frames) return null
+  const { frameCount } = now
+  const { partId } = timed!.place
+  const index = of.parts.findIndex((one) => one.id === partId)
+  const firsts = firstsOf(now)
+  const [low, high] = partId ? [firsts[index]!, firsts[index + 1] ?? frameCount] : [0, frameCount]
+  const last = partId ? of.parts[index]!.end : joinedLengthOf(of, media)
+  /** When a frame starts. The one after the last is the end. */
+  const timeOf = (n: number) => n >= high ? last
+    : partId ? momentAt(now, n).at : floorToMillisecond(n / frameCount * last)
+  const [from, to] = [frames[0], frames[1] + 1]
+  return (
+    <EffectBar from={from / frameCount} to={to / frameCount} bottom="2px" at={(held, by, range) => {
+      const shift = Math.round(by * frameCount)
+      if (held === 'end') {
+        const end = clamp(to + shift, from + 1, high)
+        goTo(end - 1)
+        return { ...range, end: timeOf(end) }
+      }
+      const start = clamp(from + shift, low, held === 'all' ? high - (to - from) : to - 1)
+      goTo(start)
+      return { start: timeOf(start), end: held === 'all' ? timeOf(start + to - from) : range.end }
+    }} />
   )
 }
 

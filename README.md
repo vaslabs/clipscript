@@ -2,6 +2,8 @@
 
 Turn a long recording into a short captioned clip by editing one text file.
 
+Prefer clicking? [Clipscript Studio](https://vaslabs.github.io/clipscript/) is a video editor in your browser. Your recording never leaves your computer. It needs Chrome.
+
 Using Claude? [Install the plugin](#with-claude) and just ask for the video you want.
 
 Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).

@@ -70,21 +70,17 @@ test('a zip with the recording opens without asking for anything', async ({ page
   await expect(cuts(page)).toHaveCount(2)
 })
 
-test('in Chrome the zip is written straight to the chosen file', async ({ page }) => {
+test('a zip is downloaded, and never written over a chosen file', async ({ page }) => {
   await cutTwice(page)
-  await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    const handle = await root.getFileHandle('chosen.zip', { create: true })
-    Object.assign(window, { showSaveFilePicker: async () => handle })
+  await page.evaluate(() => {
+    const state = { asked: false }
+    Object.assign(window, { state, showSaveFilePicker: async () => { state.asked = true; throw new Error('no') } })
   })
+  const downloading = page.waitForEvent('download')
   await press(page, 'Control+s', 'Enter')
-  await expect(page.getByRole('status')).toContainText('Exported chosen.zip.')
-  const start = await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    const file = await (await root.getFileHandle('chosen.zip')).getFile()
-    return (await file.text()).slice(0, 2)
-  })
-  expect(start).toBe('PK')
+  expect((await downloading).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(page.getByRole('status')).toContainText('Exported ')
+  expect(await page.evaluate(() => (window as unknown as { state: { asked: boolean } }).state.asked)).toBe(false)
 })
 
 test('a zip that is not a project is refused, and nothing changes', async ({ page }) => {
@@ -100,15 +96,18 @@ test('a zip that is not a project is refused, and nothing changes', async ({ pag
 
 test('an export can be stopped, and leaves nothing behind', async ({ page }) => {
   await cutTwice(page)
+  let downloads = 0
+  page.on('download', () => { downloads++ })
   await page.evaluate(() => {
-    const state = { end: 'open' }
     // A disk so slow that there is time to stop.
-    const createWritable = async () => new WritableStream({
-      write: () => new Promise<void>((resolve) => { setTimeout(resolve, 300) }),
-      close() { state.end = 'closed' }, abort() { state.end = 'aborted' },
-    })
-    Object.assign(window, { state,
-      showSaveFilePicker: async () => ({ name: 'slow.zip', createWritable }) })
+    const { stream } = Blob.prototype
+    Blob.prototype.stream = function slowly(this: Blob) {
+      return stream.call(this).pipeThrough(new TransformStream({
+        transform: (piece, out) => new Promise<void>((resolve) => {
+          setTimeout(() => { out.enqueue(piece); resolve() }, 1500)
+        }),
+      }))
+    }
   })
   await press(page, 'Control+s')
   await page.getByLabel(/^Include match.mkv/).check()
@@ -116,8 +115,7 @@ test('an export can be stopped, and leaves nothing behind', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Exporting…' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('status')).toContainText('Stopped. No zip was saved.')
-  expect(await page.evaluate(() => (window as unknown as { state: { end: string } }).state.end))
-    .toBe('aborted')
+  expect(downloads).toBe(0)
 })
 
 test('a damaged music file is named, and the rest still opens', async ({ page }) => {

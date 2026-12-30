@@ -256,3 +256,6 @@ h1:focus, h2:focus { outline: none; }
 .colors button:focus-visible { outline-width: 4px; }
 input[type=color] { width: 40px; height: 28px; padding: 2px; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--bg-0); }
 .line .warn svg { display: inline; width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
+.fxbar { position: absolute; height: 16px; z-index: 3; box-sizing: border-box; padding: 0 12px; border-radius: 3px; background: #4b3a75; border: 1px solid #b79bff; color: #fff; font-size: 11px; line-height: 14px; cursor: grab; display: flex; overflow: hidden; touch-action: none; }
+.fxbar .hd { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; background: #b79bff; }
+.fxbar .hd.a { left: 0; } .fxbar .hd.b { right: 0; }

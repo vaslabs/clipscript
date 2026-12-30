@@ -102,8 +102,9 @@ export const STEPS: readonly Step[] = [
     cut: 'shown', once: true, inBrowser: true,
     fields: [{
       kind: 'number', key: 'amount', label: 'Size', min: 1, max: 10, slides: 4, step: 0.1, as: 'times',
-    }, position('Towards')],
+    }, position('Towards'), { kind: 'range', key: 'range', label: 'When', optional: true }],
     summary: ({ amount, position: to }) => `${times(amount)}, ${plain(to)}`,
+    note: () => 'In the finished clip, you can also drag the picture.',
   }),
   step<'vertical'>({
     type: 'vertical', name: 'Vertical', about: 'Makes it 1080×1920, for phones.',

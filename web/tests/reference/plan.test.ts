@@ -162,12 +162,22 @@ test('captions appear, fade in and leave on the same frames', async () => {
 const shake = (start: number, end: number): Effect =>
   ({ id: 'h', type: 'shake', range: { start, end }, strength: 0.05 })
 
-test('fades and shakes have the same strength on every frame', async () => {
+const zoom = (start: number, end: number): Effect =>
+  ({ id: 'z', type: 'zoom', amount: 1.1, position: 'left', range: { start, end } })
+
+test('fades, shakes and timed zooms have the same strength on every frame', async () => {
   const fade: Effect = { id: 'f', type: 'fade-out', length: 0.6 }
   const cases: [string, Part[], Effect[]?][] = [
     ['fade', [cut('sixty', 1, 2)], [fade]],
     ['fade-late', [cut('sixty', 1.007, 2, [fade]), cut('sixty', 3, 3.2)]],
     ['fade-slow', [cut('sixty', 1, 2, [fade, slow(0.5)])]],
+    ['zoom', [cut('sixty', 1, 2, [zoom(1.3, 1.7)])]],
+    ['zoom-late', [cut('sixty', 1.007, 2, [zoom(1.3, 1.608)])]],
+    ['zoom-to-the-end', [cut('sixty', 1.013, 2, [zoom(1.3, 2)]), cut('sixty', 3, 3.2)]],
+    ['zoom-slow', [cut('sixty', 1, 2, [zoom(1.3, 1.6), slow(0.5)])]],
+    ['zoom-slowed-before', [cut('sixty', 1, 2, [slow(0.4), zoom(1.303, 1.61)])]],
+    ['zoom-rate', [cut('sixty', 1, 1.2), cut('ntsc', 3, 4, [zoom(3.2, 3.9)])]],
+    ['zoom-twice', [cut('sixty', 1, 2, [zoom(1.1, 1.3), { ...zoom(1.6, 1.8), id: 'y' } as Effect])]],
     ['shake', [cut('sixty', 1, 2)], [shake(0.3, 0.8)]],
     ['shake-late', [cut('sixty', 1.007, 2, [shake(1.3, 1.9)])]],
     ['shake-late-more', [cut('sixty', 1.013, 2, [shake(1.3, 1.9)])]],
@@ -181,7 +191,7 @@ test('fades and shakes have the same strength on every frame', async () => {
     expect(lines[0]!.length).toBe(frames.length)
     return frames.flatMap((frame, n) => {
       const line = lines[frame.sourceFrame % 2 ? 0 : 1]![n]!
-      const from = find(frame, 'shake')?.from ?? { x: 0, width: 1920 }
+      const from = find(frame, 'shake')?.from ?? find(frame, 'crop')?.from ?? { x: 0, width: 1920 }
       const edge = (240 - from.x) * 1920 / from.width
       const light = find(frame, 'fade')?.brightness ?? 1
       const seen = line[Math.round(edge) + 40]! / 255

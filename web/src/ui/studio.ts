@@ -188,22 +188,26 @@ export const undo = () => travel(true)
 export const redo = () => travel(false)
 
 /**
- * Follows a cut's edge under the mouse. Each step starts from the project before the drag, so
- * moving back brings captions back too, and the whole drag is one step to undo.
+ * Follows the mouse. Each step starts from the project before the drag, so moving back brings
+ * everything back too, and the whole drag is one step to undo.
  */
-export function dragEdge(partId: Id, edge: 'start' | 'end') {
+export function dragChange(done: (before: Project) => void) {
   const before = history.present
-  const id = clip.value!.id
   let next = before
   const me = {}
   dragging = me
   return {
-    move(to: number) {
+    move(make: Change) {
       if (dragging !== me) return
       try {
-        next = retimePart(before, id, partId, { [edge]: to })
+        next = make(before)
         project.value = next
-      } catch { /* The other edge is in the way: stay at the last place that worked. */ }
+      } catch { /* Something is in the way: stay at the last place that worked. */ }
+    },
+    cancel() {
+      if (dragging !== me) return
+      dragging = null
+      project.value = history.present
     },
     end() {
       // The project was closed meanwhile, such as with the Back button.
@@ -211,11 +215,20 @@ export function dragEdge(partId: Id, edge: 'start' | 'end') {
       dragging = null
       if (next === before) return
       if (!edit(() => next)) project.value = history.present
-      else {
-        const part = clip.value!.parts.find((one) => one.id === partId)!
-        sayRetimed(before, partId, `now ${edge}s at ${shortTime(part[edge])}`)
-      }
+      else done(before)
     },
+  }
+}
+
+export function dragEdge(partId: Id, edge: 'start' | 'end') {
+  const { id } = clip.value!
+  const drag = dragChange((before) => {
+    const part = clip.value!.parts.find((one) => one.id === partId)!
+    sayRetimed(before, partId, `now ${edge}s at ${shortTime(part[edge])}`)
+  })
+  return {
+    move: (to: number) => drag.move((from) => retimePart(from, id, partId, { [edge]: to })),
+    end: drag.end,
   }
 }
 

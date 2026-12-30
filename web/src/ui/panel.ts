@@ -5,10 +5,11 @@ import {
   moveEffect, type Place, removeEffect, sortEffects, updateMedia,
 } from '../model/edit.ts'
 import {
-  type Clip, type Effect, type EffectType, type Id, type Media, newEffect, newId, type Project, type Range,
+  type Clip, type Effect, type EffectType, type Id, type Media, newEffect, newId, type Position, type Project,
+  type Range,
 } from '../model/project.ts'
 import { bestPlace, stepOf, type Warning } from '../model/steps.ts'
-import { lengthAfter } from '../model/time.ts'
+import { floorToMillisecond, formatTime, lengthAfter } from '../model/time.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../script/generate.ts'
 import { filesOf, saveFile } from '../store/db.ts'
 import { choose, type Chosen, mediaKind } from './files.ts'
@@ -18,7 +19,7 @@ import { textNews } from './news.ts'
 import * as player from './player.ts'
 import { lostSides, shaped, type Shaping } from './shape.ts'
 import {
-  behind, change, clip, clipId, edit, explain, finishedTime, here, leaveCut, lookOnly, note, openChosen, pick, project, quiet, say,
+  behind, change, clip, clipId, dragChange, edit, explain, finishedTime, here, leaveCut, lookOnly, note, openChosen, pick, project, quiet, say,
   sayChanged, screen, selected, selectedIndex, WHOLE,
 } from './studio.ts'
 
@@ -67,13 +68,18 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
   leaveCut()
   const { name, once } = stepOf(type)
   const effects = effectsIn(clip.value!, place)
-  const there = once && effects.find((one) => one.type === type)
+  const timed = type === 'shake' || type === 'zoom' || type === 'text' && fromNow
+  const { at, moved } = momentIn(place)
+  // Several zooms can follow each other.
+  const there = once && effects.find((one) => one.type === type
+    && !(one.type === 'zoom' && one.range && (at < one.range.start || at >= one.range.end)))
   if (there) {
-    openEffect.value = there.id
+    batch(() => {
+      selected.value = place.partId ?? WHOLE
+      openEffect.value = there.id
+    })
     return say(`${name} is here already.`)
   }
-  const timed = type === 'shake' || type === 'text' && fromNow
-  const { at, moved } = momentIn(place)
   const before = project.value!
   let id = ''
   batch(() => {
@@ -86,11 +92,16 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
       return addEffect(next, place, effect, bestPlace(effects, type))
     })
     if (!done) return
+    selected.value = place.partId ?? WHOLE
     openEffect.value = id
     tab.value = 'effects'
     if (type === 'text') typeInto.value = id
     const where = place.partId ? 'cut' : 'clip'
-    sayChanged(timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
+    const added = effectsIn(clip.value!, place).find((one) => one.id === id)
+    sayChanged(type === 'zoom' ? added?.type === 'zoom' && added.range
+      ? `Zoom added from ${formatTime(added.range.start)} to ${formatTime(added.range.end)}.`
+      : `Zoom added to the whole ${where}.`
+      : timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
       before, place.partId)
     if (finished.view.value === 'recording' && !SOUND.has(type)) note.value = { ...note.value!, see: 'clip' }
   })
@@ -271,9 +282,14 @@ export function set(place: Place, id: Id, key: string, value: unknown): string |
   return problem
 }
 
-/** A text for a part of the time, from this moment on, instead of all the time. */
+/** A part of the time, from this moment on, instead of all of it. A zoom then lasts to the end. */
 export function giveTimes(place: Place, id: Id): string | null {
-  const text = newEffect('text', effectContext(project.value!, place, { at: momentIn(place).at }))
+  const { at } = momentIn(place)
+  const context = effectContext(project.value!, place, { at })
+  const { start, end } = context.span
+  if (at > start && effectsIn(clip.value!, place).find((one) => one.id === id)?.type === 'zoom')
+    return set(place, id, 'range', { start: floorToMillisecond(at), end: floorToMillisecond(end) })
+  const text = newEffect('text', context)
   return set(place, id, 'range', text.type === 'text' ? text.range : undefined)
 }
 
@@ -285,6 +301,32 @@ export function moveEdge(place: Place, id: Id, range: Range, edge: 'start' | 'en
   if (edge === 'start' && to >= range.end && to < last)
     next.end = Math.min(last, to + range.end - range.start)
   return set(place, id, 'range', next)
+}
+
+/** Follows the mouse with the times of an effect. `move` gets them unlimited. */
+export function dragTimes(place: Place, id: Id) {
+  const { span } = effectContext(project.value!, place)
+  const drag = dragChange((before) => {
+    const one = effectsIn(clip.value!, place).find((other) => other.id === id)
+    if (!one || !('range' in one) || !one.range) return
+    sayChanged(`${stepOf(one.type).name} now from ${formatTime(one.range.start)} to ${
+      formatTime(one.range.end)}.`, before, place.partId)
+  })
+  return {
+    move: ({ start, end }: Range) => drag.move((from) => changeEffect(from, place, id,
+      { range: { start: Math.max(start, span.start), end: Math.min(end, span.end) } })),
+    end: drag.end,
+  }
+}
+
+/** Follows the mouse with the side that a zoom goes to. */
+export function dragSide(place: Place, id: Id) {
+  const drag = dragChange((before) => {
+    const one = effectsIn(clip.value!, place).find((other) => other.id === id)
+    if (one?.type === 'zoom') sayChanged(`Zoom goes to the ${one.position.replace('-', ' ')}.`, before, place.partId)
+  })
+  return { ...drag, move: (position: Position) =>
+    drag.move((from) => changeEffect(from, place, id, { position })) }
 }
 
 export function move(place: Place, id: Id, to: number): void {

@@ -50,7 +50,9 @@ test('the limits on screen are the limits of the project', () => {
 
 test('every field changes a value that new effects have', () => {
   for (const step of STEPS)
-    for (const { key } of step.fields) expect(make(step.type)).toHaveProperty(key)
+    for (const field of step.fields)
+      // A zoom without times is there all the time.
+      if (step.type !== 'zoom' || field.kind !== 'range') expect(make(step.type)).toHaveProperty(field.key)
 })
 
 const field = (type: EffectType) => stepOf(type).fields.find((one) => one.kind === 'number')!

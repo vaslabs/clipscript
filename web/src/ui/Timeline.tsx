@@ -1,8 +1,9 @@
 import { signal, useSignalEffect } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Part } from '../model/project.ts'
+import type { Part, Range } from '../model/project.ts'
 import { formatTime } from '../model/time.ts'
 import { ClipTimeline } from './ClipTimeline.tsx'
+import { EffectBar, type Held, timedEffect } from './EffectBar.tsx'
 import { view as shows } from './finished.ts'
 import { duration, endHere, playing, seek, time } from './player.ts'
 import { clip, dragEdge, mark, pick, picks, readOnly, selected } from './studio.ts'
@@ -52,7 +53,7 @@ export function follow(event: PointerEvent, along: HTMLElement, move: (share: nu
 }
 
 /** Follows the pointer until it is let go, also outside the timeline. */
-function listen(report: (at: PointerEvent) => void, end = () => {}): void {
+export function listen(report: (at: PointerEvent) => void, end = () => {}): void {
   const over = new AbortController()
   const stop = () => { over.abort(); end() }
   addEventListener('pointermove', report, { signal: over.signal })
@@ -234,6 +235,22 @@ function CloseUp() {
   const height = 100 / clamp(Math.max(0, ...places) + 1, 2, ROWS)
   const left = (at: number) => `${(at - start) / length * 100}%`
 
+  const timed = timedEffect()
+  const index = parts.findIndex((one) => one.id === timed?.place.partId)
+  const row = (places[index] ?? 0) % ROWS
+  /** Each end goes to a frame, and that frame is shown. */
+  const moved = (held: Held, by: number, range: Range): Range => {
+    const { start: first, end: last } = parts[index]!
+    if (held === 'end') {
+      seek(clamp(range.end + by * length, range.start, last))
+      return { ...range, end: Math.min(last, endHere()) }
+    }
+    const longest = held === 'all' ? last - (range.end - range.start) : range.end
+    seek(clamp(range.start + by * length, first, longest))
+    return { start: Math.max(first, time.value),
+      end: held === 'all' ? time.value + range.end - range.start : range.end }
+  }
+
   const trim = (event: PointerEvent, id: string, edge: 'start' | 'end') => {
     event.stopPropagation()
     if (event.button !== 0) return
@@ -279,6 +296,10 @@ function CloseUp() {
           </button>
         )
       })}
+      {timed && index >= 0 && timed.range.end > start && timed.range.start < start + length && (
+        <EffectBar from={(timed.range.start - start) / length} to={(timed.range.end - start) / length}
+          bottom={`calc(${100 - (row + 1) * height}% + 1px)`} at={moved} />
+      )}
       {mark.value !== null && <Stripe from={mark.value} />}
       <Playhead />
     </div>

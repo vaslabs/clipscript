@@ -95,7 +95,7 @@ test('someone who only cuts sees buttons and nothing else', async ({ page }) => 
   await twoCuts(page)
   await expect(effects(page)).toHaveCount(0)
   expect(await panel(page).locator('.chips button').allTextContents())
-    .toEqual(['Text', 'Slow', 'Zoom', 'Mute', 'More'])
+    .toEqual(['Text', 'Slow', 'Zoom', 'Mute', 'More', 'Music', 'Logo', 'Fade out'])
 })
 
 test('every effect finds its place, and a second one of a kind is not added', async ({ page }) => {

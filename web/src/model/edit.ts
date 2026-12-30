@@ -210,7 +210,7 @@ export function effectContext(project: Project, place: Place,
 }
 
 function tidyEffect(effect: Effect): Effect {
-  if ((effect.type === 'text' || effect.type === 'shake') && effect.range) {
+  if ('range' in effect && effect.range) {
     const { start, end } = effect.range
     return { ...effect, range: { start: floorToMillisecond(start), end: floorToMillisecond(end) } }
   }
@@ -250,7 +250,7 @@ export function changeEffect(project: Project, place: Place, effectId: Id,
   const { effects, span, length, put } = effectsAt(project, place)
   const old = need(effects, effectId, 'effect')
   const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
-  if (effect.type === 'text' && effect.range === undefined) delete effect.range
+  if ((effect.type === 'text' || effect.type === 'zoom') && effect.range === undefined) delete effect.range
   if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
   const tidy = tidyEffect(effect)
   if (sameValues(tidy, old)) return project

@@ -1,12 +1,13 @@
 /** The picture of the finished clip. Texts on it can be dragged to one of nine places. */
 import { useSignalEffect } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { Id, Position } from '../model/project.ts'
+import type { Effect, Id, Position } from '../model/project.ts'
 import type { Box } from '../render/plan.ts'
 import { GRID } from './Fields.tsx'
-import { canvas, plan, view } from './finished.ts'
-import { effectsIn, focusRow, openIn, set, typeInto } from './panel.ts'
-import { clip, leaveCut, readOnly, say, warningDone } from './studio.ts'
+import { canvas, frame, plan, view } from './finished.ts'
+import { framesOf } from './moments.ts'
+import { chosenPlace, dragSide, effectsIn, focusRow, openEffect, openIn, set, typeInto } from './panel.ts'
+import { clip, leaveCut, project, readOnly, say, warningDone } from './studio.ts'
 import { pause, textAt, textsNow, togglePlay } from './views.ts'
 
 /** Where the picture is inside the room for it, in pixels of the page. */
@@ -31,6 +32,25 @@ function textUnder(event: MouseEvent) {
     && y >= box.y - AROUND && y <= box.y + box.height + AROUND)
 }
 
+/** The open zoom, if this frame shows it. */
+function zoomHere(): Extract<Effect, { type: 'zoom' }> | undefined {
+  if (readOnly.value || !plan.value) return undefined
+  const place = chosenPlace()
+  const one = effectsIn(clip.value!, place).find(({ id }) => id === openEffect.value)
+  if (one?.type !== 'zoom' || one.amount <= 1) return undefined
+  const frames = framesOf(plan.value, clip.value!, project.value!.media, place, one.id)
+  return frames && frame.value >= frames[0] && frame.value <= frames[1] ? one : undefined
+}
+
+/** Where a zoom goes after its picture was dragged this far, as shares: like moving a photo. */
+function sideAfter({ amount, position }: { amount: number; position: Position }, x: number, y: number): Position {
+  // The picture moves this much from one side to the next. A big one shouldn't need a long way.
+  const one = Math.min(0.3, Math.max(0.1, (amount - 1) / 2))
+  const at = GRID.indexOf(position)
+  const to = (from: number, by: number) => Math.min(2, Math.max(0, Math.round(from - by / one)))
+  return GRID[to(Math.floor(at / 3), y) * 3 + to(at % 3, x)]!
+}
+
 const third = (share: number) => Math.min(2, Math.max(0, Math.floor(share * 3)))
 /** In pixels, because a click is never perfectly still. */
 const STARTS_AT = 4
@@ -52,7 +72,7 @@ export function ClipPicture() {
     leaveCut()
     handled.current = false
     const text = event.button === 0 ? textUnder(event) : undefined
-    if (!text) return
+    if (!text) return dragZoom(event)
     handled.current = true
     const room = pictureBox()
     let now: Drag | null = null
@@ -81,10 +101,37 @@ export function ClipPicture() {
       drop(text.id, now && GRID[now.to]!)
     }, { signal })
   }
+  const dragZoom = (event: PointerEvent) => {
+    const zoom = event.button === 0 ? zoomHere() : undefined
+    if (!zoom) return
+    const room = pictureBox()
+    let side: ReturnType<typeof dragSide> | null = null
+    const over = new AbortController()
+    const { signal } = over
+    const stop = () => { over.abort(); side?.cancel() }
+    giveUp.current = stop
+    addEventListener('pointermove', (at) => {
+      const [x, y] = [at.clientX - event.clientX, at.clientY - event.clientY]
+      if (!side) {
+        if (Math.hypot(x, y) < STARTS_AT) return
+        pause()
+        handled.current = true
+        side = dragSide(chosenPlace(), zoom.id)
+      }
+      side.move(sideAfter(zoom, x / room.width, y / room.height))
+    }, { signal })
+    addEventListener('pointercancel', stop, { signal })
+    addEventListener('keydown', (key) => {
+      if (key.key !== 'Escape' || !side) return
+      key.stopPropagation()
+      stop()
+    }, { signal, capture: true })
+    addEventListener('pointerup', () => { over.abort(); side?.end() }, { signal })
+  }
   return (
     <div class="pic" ref={place} hidden={view.value !== 'clip'} onPointerDown={down}
       onPointerMove={(event) => {
-        if (!event.buttons) canvas.style.cursor = textUnder(event) ? 'grab' : ''
+        if (!event.buttons) canvas.style.cursor = textUnder(event) || zoomHere() ? 'grab' : ''
       }}
       onClick={() => { if (!handled.current) togglePlay() }}
       onDblClick={(event) => {

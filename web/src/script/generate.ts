@@ -92,7 +92,8 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
   switch (effect.type) {
     case 'slow': return write(number(effect.factor))
     case 'zoom': return write(number(effect.amount),
-      effect.position !== 'center' && `:${effect.position}`)
+      effect.position !== 'center' && `:${effect.position}`,
+      effect.range && effectTimes(effect.range, clock))
     case 'vertical': return write(effect.fit !== 'center' && `:${effect.fit}`)
     case 'text': {
       const words = shownWords(effect.words)

@@ -43,7 +43,7 @@ export type TextSize = 'small' | 'default' | 'big'
 export type DenoiseMode = 'gentle' | 'strong' | 'voice'
 export type Effect = { id: Id } & (
   | { type: 'slow'; factor: number }
-  | { type: 'zoom'; amount: number; position: Position }
+  | { type: 'zoom'; amount: number; position: Position; range?: Range }
   | { type: 'vertical'; fit: 'blur' | Position }
   | { type: 'text'; words: string; range?: Range; position: Position
       animation: Animation; size: TextSize; color: string }
@@ -143,7 +143,15 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
   const slowdown = lengthAfter(1, context.effects ?? [])
   switch (type) {
     case 'slow': return { id, type, factor: 0.5 }
-    case 'zoom': return { id, type, amount: 2, position: 'center' }
+    case 'zoom': {
+      // From this moment to the end, or to the next zoom.
+      const later = (context.effects ?? []).flatMap((one) =>
+        one.type === 'zoom' && one.range && at !== undefined && one.range.start > at ? [one.range.start] : [])
+      const end = Math.min(span.end, ...later)
+      const whole = at === undefined || at <= span.start && end === span.end
+      return { id, type, amount: 2, position: 'center',
+        ...(whole ? {} : { range: lasting(at, end - at) }) }
+    }
     case 'vertical': return { id, type, fit: 'center' }
     case 'text': return {
       id, type, words: '',
@@ -275,7 +283,8 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
   length: number | null): string | null {
   switch (effect.type) {
     case 'slow': return between(effect.factor, 0.1, 0.99, 'Slow motion')
-    case 'zoom': return between(effect.amount, 1, 10, 'Zoom')
+    case 'zoom':
+      return effect.range && rangeProblem(effect.range, span) || between(effect.amount, 1, 10, 'Zoom')
     case 'text':
       if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(effect.color))
         return 'The color must be a code such as #ffd400.'
@@ -336,7 +345,7 @@ export function fitEffects(effects: Effect[], span: Range | null, length: number
   const lengths = lengthsThrough(length, effects)
   const whole = { start: span.start, end: floorToMillisecond(span.end) }
   return effects.map((effect, i) => {
-    if ((effect.type === 'text' || effect.type === 'shake') && effect.range) {
+    if ('range' in effect && effect.range) {
       const range = fitRange(effect.range, whole)
       return range === effect.range ? effect : { ...effect, range }
     }
@@ -433,6 +442,7 @@ function readEffect(value: unknown, read: Reader): Effect {
     case 'zoom': return {
       id, type, amount: read.number(from, 'amount'),
       position: read.choice(from, 'position', POSITIONS),
+      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
     }
     case 'vertical': return { id, type, fit: read.choice(from, 'fit', ['blur', ...POSITIONS]) }
     case 'text': return {

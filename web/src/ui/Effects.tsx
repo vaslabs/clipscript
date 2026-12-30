@@ -22,6 +22,7 @@ export function Effects() {
   return (
     <div ref={box}>
       {!readOnly.value && <Buttons key={place.partId} inCut={place.partId !== undefined} />}
+      {!readOnly.value && place.partId && <WholeButtons clipId={place.clipId} />}
       {effects.length > 0 && <List key={place.partId ?? place.clipId} place={place} effects={effects} />}
     </div>
   )
@@ -67,6 +68,26 @@ function Buttons({ inCut }: { inCut: boolean }) {
         ))}
         <button class="btn quiet" aria-expanded={more}
           onClick={() => setMore(!more)}>{more ? 'Fewer' : 'More'}</button>
+      </div>
+    </div>
+  )
+}
+
+/** What only the whole clip can have, so that nobody has to find that place first. */
+function WholeButtons({ clipId }: { clipId: string }) {
+  return (
+    <div role="group" aria-label="Add to the whole clip">
+      <span class="lbl">Add to the whole clip</span>
+      <div class="chips">
+        {offered('clip', false).filter(({ cut }) => !cut).map(({ type, name, about }) => (
+          <button key={type} class="btn" title={about}
+            onClick={(event) => {
+              if (type === 'music' || type === 'logo') return void addWithFile(type, { clipId })
+              add(type, { clipId })
+              if (event.detail) focusRow.value = openEffect.value
+            }}>
+            {name}</button>
+        ))}
       </div>
     </div>
   )
@@ -138,7 +159,7 @@ function Row({ place, effects, index, moveBy }: {
   const note = `${effect.id}-note`
   const what = summary(effect as never, now.media)
   // Text usually lasts as long as the cut or clip, or has times that its words would hide.
-  const range = effect.type === 'text' ? effect.range : undefined
+  const range = effect.type === 'text' || effect.type === 'zoom' ? effect.range : undefined
   const [from, to] = range ? [formatTime(range.start), formatTime(range.end)] : []
   const incomplete = problem !== null || effect.type === 'text' && !effect.words.trim()
   return (

@@ -10,8 +10,6 @@ type Handle = FileSystemFileHandle & {
 type PickerType = { description: string; accept: Record<string, string[]> }
 type Pickers = {
   showOpenFilePicker?(options: { id: string; types: PickerType[] }): Promise<FileSystemFileHandle[]>
-  showSaveFilePicker?(options: { id: string; suggestedName: string; types: PickerType[] }):
-    Promise<FileSystemFileHandle>
 }
 const pickers = globalThis as unknown as Pickers
 
@@ -104,21 +102,7 @@ export async function canRead(file: Blob): Promise<boolean> {
   } catch { return false }
 }
 
-export type Target = { name: string; writable: WritableStream<Uint8Array> }
-
-export const canStream = () => pickers.showSaveFilePicker !== undefined
-
-/** Where to save. Null if the person changes their mind. */
-export async function chooseTarget(suggestedName: string): Promise<Target | null> {
-  try {
-    const handle = await pickers.showSaveFilePicker!({ id: 'zip', suggestedName, types: [ZIP] })
-    return { name: handle.name, writable: await handle.createWritable() }
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') return null
-    throw error
-  }
-}
-
+/** Not with Chrome's own save window: it empties an existing file as soon as that is chosen. */
 export function download(blob: Blob, name: string): void {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)

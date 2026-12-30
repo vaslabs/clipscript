@@ -6,7 +6,7 @@ import type { ExportResult, ImportResult } from '../store/zip.ts'
 import { whyNoScript } from '../script/why.ts'
 import { missingIn } from './kept.ts'
 import { scriptOf, showSpot, spotsOf } from './panel.ts'
-import { canStream, chooseTarget, download } from './files.ts'
+import { download } from './files.ts'
 import { ShortcutList } from './Shortcuts.tsx'
 import {
   chooseFile, clip, deleteForGood, dialog, explain, fileFor, note, openImported, project, quiet, rename,
@@ -185,17 +185,13 @@ function ExportZip() {
     const current = project.value!
     try {
       const { exportZip, safeName } = await import('../store/zip.ts')
-      let name = `${safeName(current.name)}.zip`
-      const target = canStream() ? await chooseTarget(name) : undefined
-      if (target === null) return
+      const name = `${safeName(current.name)}.zip`
       setShare(0)
       const result = await exportZip(current, fileFor, {
         includeRecording: include, onProgress: setShare, signal,
-        ...(target ? { writable: target.writable } : {}),
       })
       wasExported(current)
-      if (target) name = target.name
-      else download(result.blob!, name)
+      download(result.blob!, name)
       if (result.skipped.length || result.missing.length) setDone({ ...result, name })
       else {
         close()

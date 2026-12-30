@@ -118,6 +118,7 @@ test.each<[string, (project: any) => void]>([
   ['a logo that is a recording', finish({ type: 'logo', mediaId: 'match', size: 0.1, position: 'top' })],
   ['a logo of 0', finish({ type: 'logo', mediaId: 'badge', size: 0.009, position: 'top' })],
   ['a logo of 1.1', finish({ type: 'logo', mediaId: 'badge', size: 1.1, position: 'top' })],
+  ['zoom past the end', finish({ type: 'zoom', amount: 2, position: 'center', range: { start: 9, end: 10 } })],
   ['shake without a time', finish({ type: 'shake', strength: 0.03 })],
   ['shake past the end', finish({ type: 'shake', strength: 0.03, range: { start: 9, end: 10 } })],
   ['shake 0.004', finish({ type: 'shake', strength: 0.004, range: { start: 0, end: 1 } })],
@@ -188,6 +189,15 @@ describe('a new effect', () => {
   test('text at a moment lasts 2 s, or until the end', () => {
     expect(newEffect('text', { span, at: 105 })).toMatchObject({ range: { start: 105, end: 107 } })
     expect(newEffect('text', { span, at: 109 })).toMatchObject({ range: { start: 109, end: 110 } })
+  })
+  const newZoom = (at?: number, later: Effect[] = []) =>
+    newEffect('zoom', { span, effects: later, ...(at !== undefined && { at }) })
+  test('a zoom lasts from a moment to the end, or to the next zoom', () => {
+    expect(newZoom(105)).toMatchObject({ range: { start: 105, end: 110 } })
+    expect(newZoom(100)).not.toHaveProperty('range')
+    expect(newZoom()).not.toHaveProperty('range')
+    expect(newZoom(100, [newZoom(105)])).toMatchObject({ range: { start: 100, end: 105 } })
+    expect(newZoom(107, [newZoom(105)])).toMatchObject({ range: { start: 107, end: 110 } })
   })
   test('needs a moment inside the cut', () => {
     expect(() => newEffect('text', { span, at: 110 })).toThrow(EditError)

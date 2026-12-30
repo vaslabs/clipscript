@@ -49,7 +49,10 @@ export function randomProject(random: () => number, media: Media[]): Project {
   const changes = (effect: Effect): object => {
     switch (effect.type) {
       case 'slow': return { factor: pick([0.1, 0.25, 1 / 3, 0.99, from(0.1, 0.99)]) }
-      case 'zoom': return { amount: from(1, 10), position: pick(POSITIONS) }
+      case 'zoom': {
+        const position = pick(POSITIONS)
+        return { amount: from(1, 10), position, ...(position.startsWith('top') && { range: undefined }) }
+      }
       case 'vertical': return { fit: pick(['blur', ...POSITIONS]) }
       case 'text': return {
         animation: pick(ANIMATIONS), size: pick(TEXT_SIZES), position: pick(POSITIONS),

@@ -59,14 +59,14 @@ test('defaults are left out', () => {
 
 test('everything else is written', () => {
   expect(steps(
-    { id: 'a', type: 'zoom', amount: 1.25, position: 'top-left' },
+    { id: 'a', type: 'zoom', amount: 1.25, position: 'top-left', range: { start: 1, end: 2 } },
     { id: 'b', type: 'vertical', fit: 'left' },
     text('c', 'Hi', { position: 'top', animation: 'none', size: 'small', color: '#00FF00' }),
     { id: 'f', type: 'denoise', mode: 'voice' }, { id: 'g', type: 'fade-out', length: 0.5 },
     { id: 'i', type: 'logo', mediaId: 'badge', size: 0.2, position: 'center' },
     { id: 'j', type: 'shake', range: { start: 1, end: 2 }, strength: 0.1 },
     { id: 'k', type: 'vhs', strength: 0 },
-  )).toEqual(['(zoom 1.25 :top-left)', '(vertical :left)', '(text "Hi" :top :none :small "#00ff00")',
+  )).toEqual(['(zoom 1.25 :top-left [00:01 00:02])', '(vertical :left)', '(text "Hi" :top :none :small "#00ff00")',
     '(denoise :voice)', '(fade-out 0.5s)', '(logo "badge.png" 0.2 :center)',
     '(shake [00:01 00:02] 0.1)', '(vhs 0)'])
 })

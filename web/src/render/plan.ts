@@ -233,10 +233,29 @@ function centered(size: Size, frame: Size): Box {
   }
 }
 
-function zoom(stream: Stream, amount: number, position: Position): Stream {
-  const { width, height } = stream
-  const from = crop(stream, { width: width / amount, height: height / amount }, position)
-  return change(stream, () => ({ type: 'crop', from, width, height }))
+function zoom(before: Stream, effect: Extract<Effect, { type: 'zoom' }>, clock: Clock): Stream {
+  const { width, height } = before
+  const amount = tidyNumber(effect.amount)
+  const from = crop(before, { width: width / amount, height: height / amount }, effect.position)
+  const step: Step = { type: 'crop', from, width, height }
+  if (!effect.range) return change(before, () => step)
+  const { start, count } = framesFor(effect.range, clock, before.fps)
+  return change(counted(before), (i) => i >= start && i < start + count ? step : null)
+}
+
+/** Frames moved to the nearest whole frame time, as the command line does before it counts them. */
+function counted(before: Stream): Stream {
+  const from = Math.floor(before.start * before.fps + 0.5 + NOISE)
+  return { ...before, start: from / before.fps, clock: before.rate, ticks: (i) => from + i }
+}
+
+/** The frames of an effect's times, counted as they come, whatever their times. */
+function framesFor(times: Range, clock: Clock, fps: number): { start: number; count: number } {
+  const range = effectRange(times, clock.seen, clock, clock.rate)
+  const frame = (time: number) =>
+    roundEven((time - clock.start) * clock.length / (clock.end - clock.start) * fps)
+  const start = frame(range.start)
+  return { start, count: Math.max(1, frame(range.end) - start) }
 }
 
 function vertical(stream: Stream, how: 'blur' | Position): Stream {
@@ -301,23 +320,14 @@ function fadeOut(stream: Stream, start: number, length: number): Stream {
   })
 }
 
-/** As extensions/shake.py. It counts frames as they come, whatever their times. */
+/** As extensions/shake.py. */
 function shake(before: Stream, effect: Extract<Effect, { type: 'shake' }>, clock: Clock): Stream {
   const { fps, width, height } = before
-  // It first moves frames to the nearest whole frame time.
-  const from = Math.floor(before.start * fps + 0.5 + NOISE)
-  const stream: Stream = {
-    ...before, start: from / fps, clock: before.rate, ticks: (i) => from + i,
-  }
   const strength = tidyNumber(effect.strength)
-  const range = effectRange(effect.range, clock.seen, clock, clock.rate)
-  const moment = (time: number) => (time - clock.start) * clock.length / (clock.end - clock.start)
-  const start = roundEven(moment(range.start) * fps)
-  const end = roundEven(moment(range.end) * fps)
-  const count = Math.max(1, end - start)
+  const { start, count } = framesFor(effect.range, clock, fps)
   const [insetX, insetY] = [width * strength, height * strength]
   const swing = Math.min(insetX, insetY)
-  return change(stream, (i) => {
+  return change(counted(before), (i) => {
     const since = i - start
     if (since < 0 || since >= count) return null
     // The force goes from 1 to 0 during the shake.
@@ -344,7 +354,7 @@ function apply(picture: Stream, effects: readonly Effect[], clock: Clock, sound:
         sound.push({ type: 'slow', factor, length: clock.length })
         break
       }
-      case 'zoom': picture = zoom(picture, tidyNumber(effect.amount), effect.position); break
+      case 'zoom': picture = zoom(picture, effect, clock); break
       case 'vertical': picture = vertical(picture, effect.fit); break
       case 'text': picture = text(picture, effect, clock); break
       case 'shake': picture = shake(picture, effect, clock); break
@@ -395,14 +405,6 @@ function join(parts: Stream[], counts: number[]): Stream {
     firsts.push(total)
     total += count
   }
-  // A part ends one frame length after its last frame starts, each rounded to a microsecond.
-  const micro = (frames: number) => Math.round(frames * rate[1] * MICROSECONDS / rate[0])
-  const starts: number[] = []
-  let end = 0
-  for (const count of counts) {
-    starts.push(end)
-    end += micro(count - 1) + micro(1)
-  }
   const shown = (n: number, stream: Stream) => {
     const { clock } = stream
     return shownAt(n, rate, stream, [MICROSECONDS, 1], 1,
@@ -411,7 +413,7 @@ function join(parts: Stream[], counts: number[]): Stream {
   const partAt = (n: number) => firsts.findLastIndex((first) => first <= n)
   return {
     width, height, rate, fps, start: 0, count: total, clock: [MICROSECONDS, 1],
-    ticks: (n) => starts[partAt(n)]! + micro(n - firsts[partAt(n)]!),
+    ticks: (n) => Math.round(n * rate[1] * MICROSECONDS / rate[0]),
     at(n) {
       const part = partAt(n)
       const stream = fitted[part]!
