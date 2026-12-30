@@ -193,13 +193,19 @@ def _position(arg):
     return _POSITIONS[name]
 
 
-@step("slow", "(slow video 0.5)",
+@step("slow", "(slow video 0.5 [01:10 01:12]), where the time may be left out",
       "Slow motion, sound included; 0.5 is half speed. From 0.1 to just under 1. "
-      "Frames are repeated, so very slow parts look choppy.")
+      "Frames are repeated, so very slow parts look choppy. Without a time it "
+      "is for the whole video.")
 def _slow(call):
-    video, factor = call.take(Video, float)
+    video, factor, when = call.take(Video, float, Range, optional=1)
+    if when is not None:
+        try:
+            when = videos.inside(video, when)
+        except ScriptError as error:
+            raise LangError(str(error), call.args[2].pos) from None
     try:
-        return videos.slow(video, factor)
+        return videos.slow(video, factor, when)
     except ScriptError as error:
         raise LangError(str(error), call.args[1].pos) from None
 

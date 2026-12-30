@@ -31,6 +31,24 @@ class MotionSteps(unittest.TestCase):
         v = self.evaluate('(-> rec (cut [00:02 00:04]) (slow 0.5) (text "a" [00:03 00:04]))')
         self.assertEqual((v.made_by.start, v.made_by.length), (2, 2))
 
+    def test_slow_for_a_part_of_the_time(self):
+        v = self.evaluate("(-> rec (cut [00:01 00:03]) (slow 0.5 [00:01.5 00:02]))")
+        self.assertEqual((v.start, v.end, v.length), (1, 3, 2.5))
+        self.assertEqual([v.position(t) for t in (1, 1.25, 1.5, 1.75, 2, 2.5, 3)],
+                         [0, 0.25, 0.5, 1, 1.5, 2, 2.5])
+        # All of it slowed as well, and two parts, one inside the other.
+        v = self.evaluate("(-> rec (cut [00:01 00:03]) (slow 0.5 [00:01.5 00:02]) (slow 0.5))")
+        self.assertEqual((v.length, v.position(1.5), v.position(2)), (5, 1, 3))
+        v = self.evaluate("(-> rec (slow 0.5 [00:01 00:03]) (slow 0.5 [00:02 00:04]))")
+        self.assertEqual([v.position(t) for t in (0, 1, 2, 3, 4)], [0, 1, 3, 7, 9])
+        # Cutting later keeps what is left of the slow part.
+        slowed = "(-> rec (slow 0.5 [00:01 00:02])"
+        for span, length in (("00:01.5 00:03", 2), ("00:02 00:03", 1), ("00:00 00:01.5", 2)):
+            with self.subTest(span):
+                self.assertEqual(self.evaluate(f"{slowed} (cut [{span}]))").length, length)
+        joined = self.evaluate(f"(join {slowed} (cut [00:00 00:04])) (cut rec [00:00 00:01]))")
+        self.assertEqual((joined.length, joined.position(3)), (6, 3))
+
     def test_order_of_text_and_slow_matters(self):
         after = self.evaluate('(-> rec (slow 0.5) (text "a" [00:03 00:04]))')
         before = self.evaluate('(-> rec (text "a" [00:03 00:04]) (slow 0.5))')
@@ -50,7 +68,9 @@ class MotionSteps(unittest.TestCase):
                 ("(slow rec 2)", "between 0.1 and 1.*half speed", 11),
                 ("(slow rec 1)", "between 0.1 and 1", 11),
                 ("(slow rec 0)", "between 0.1 and 1", 11),
-                ("(slow rec)", "2 arguments", 1),
+                ("(slow rec)", "2 or 3 arguments", 1),
+                ("(slow rec 0.5 :left)", "an option, not a range", 15),
+                ("(slow rec 0.5 [00:07 00:08])", "00:07-00:08.*00:00-00:06", 15),
                 ("(slow rec 1s)", "a length, not a number", 11),
                 ("(zoom rec 0.5)", "between 1 and 10.*twice", 11),
                 ("(zoom rec 2 :bounce)", "unknown position :bounce.*:top-left", 13),
@@ -94,6 +114,32 @@ class MotionVideo(unittest.TestCase):
                      "stream=duration", "-of", "csv=p=0", str(self.final)],
                     capture_output=True, text=True, check=True).stdout
                 self.assertAlmostEqual(float(sound), length, delta=0.05)
+
+    def test_slow_part_on_screen(self):
+        """Red until 00:02, then green: only the part's own frames last longer."""
+        for audio in (True, False):
+            make_clip(self.dir / "rec.mkv", audio=audio)
+            for steps, colors in (
+                    ("(slow 0.5 [00:01.5 00:02])", "r" * 45 + "g" * 30),
+                    ("(slow 0.5 [00:02 00:02.5])", "r" * 30 + "g" * 45),
+                    ("(slow 0.5 [00:01 00:02])", "r" * 60 + "g" * 30),
+                    ("(slow 0.5 [00:02 00:03])", "r" * 30 + "g" * 60),
+                    ("(slow 0.5 [00:01.5 00:02]) (slow 0.5)", "r" * 90 + "g" * 60),
+                    ("(slow 0.5 [00:01.5 00:02]) (slow 0.25 [00:02 00:02.5])", "r" * 45 + "g" * 75),
+                    ("(slow 0.5 [00:01.5 00:02.5]) (cut [00:01.8 00:03])", "r" * 12 + "g" * 45)):
+                with self.subTest(steps, audio=audio):
+                    pixels = self.made(f"(-> rec (cut [00:01 00:03]) {steps})")
+                    self.assertEqual("".join(map(dominant, pixels)), colors)
+                    info = probe(self.final)
+                    self.assertEqual(info.has_audio, audio)
+                    self.assertAlmostEqual(info.duration, len(colors) / 30, delta=0.05)
+
+    def test_text_after_a_slow_part_is_on_its_moment(self):
+        make_clip(self.dir / "rec.mkv")
+        words = '(text "Skill issue, they" [00:00.5 00:00.8] :none :center :big)'
+        pixels = self.made(f"(-> rec (cut [00:00 00:01]) (slow 0.5 [00:00.2 00:00.4]) {words})")
+        self.assertEqual([p[1] > 5 for p in pixels],
+                         [False] * 21 + [True] * 9 + [False] * 6)
 
     def test_slow_without_sound(self):
         make_clip(self.dir / "rec.mkv", audio=False)

@@ -137,6 +137,7 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(join a b ...)` | puts videos one after another |
 | `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
 | `(slow 0.5)` | half speed, sound included; from `0.1` |
+| `(slow 0.5 [00:03 00:05])` | the same, only during this time |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
 | `(zoom 2 :center [00:03 00:05])` | the same, only during this time |
 | `(vertical)` | 9:16 for Reels, filling the screen; `(vertical :left)` keeps the left side, `(vertical :blur)` the whole picture on a blurred background |
