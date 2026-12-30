@@ -1,15 +1,17 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { CutList } from './CutList.tsx'
-import { Details, tab } from './Details.tsx'
+import { Details } from './Details.tsx'
 import { Dialogs } from './Dialogs.tsx'
-import { dropped, setInput } from './files.ts'
+import { tab, takeFile } from './panel.ts'
+import { answered, dropped, setInput } from './files.ts'
 import { Icon } from './icons.tsx'
+import { unstoredIn } from './kept.ts'
 import { type Item, Menu } from './Menu.tsx'
 import { Projects } from './Projects.tsx'
 import { Recording } from './Recording.tsx'
 import { onKey } from './Shortcuts.tsx'
 import {
-  chooseFile, dialog, explain, goHome, openChosen, project, readOnly, redo, saved, say, screen,
+  chooseFile, dialog, explain, goHome, project, readOnly, redo, saved, say, screen,
   steps, undo,
 } from './studio.ts'
 import { Timeline } from './Timeline.tsx'
@@ -96,11 +98,13 @@ function TopBar() {
 }
 
 function Saved() {
-  const bad = saved.value.kind === 'failed'
-  const text = readOnly.value ? 'Read-only'
+  const [file] = readOnly.value || saved.value.kind !== 'saved' ? [] : unstoredIn(project.value)
+  const bad = saved.value.kind === 'failed' || file !== undefined
+  const text = readOnly.value ? 'Read-only' : file ? 'Music or logo not saved'
     : { saved: 'Saved in this browser', saving: 'Saving…', failed: 'Not saved' }[saved.value.kind]
   return (
-    <span class={`saved ${bad ? 'bad' : ''}`} data-testid="saved">
+    <span class={`saved ${bad ? 'bad' : ''}`} data-testid="saved"
+      {...(file && { title: `This browser couldn't keep ${file.name}. Export the zip before you close this page.` })}>
       <Icon name={bad ? 'warn' : 'ok'} />{text}
     </span>
   )
@@ -129,7 +133,10 @@ function Banner() {
 function FileInput() {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    setInput(input.current)
+    const element = input.current!
+    setInput(element)
+    const cancelled = () => { answered(null) }
+    element.addEventListener('cancel', cancelled)
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes('Files')) return
       event.preventDefault()
@@ -143,12 +150,13 @@ function FileInput() {
       if (!event.dataTransfer?.types.includes('Files')) return
       event.preventDefault()
       if (!dialog.value)
-        dropped(event).then(openChosen).catch((error: unknown) => say(explain(error), { bad: true }))
+        dropped(event).then(takeFile).catch((error: unknown) => say(explain(error), { bad: true }))
     }
     addEventListener('dragover', over)
     addEventListener('dragleave', leave)
     addEventListener('drop', drop)
     return () => {
+      element.removeEventListener('cancel', cancelled)
       removeEventListener('dragover', over)
       removeEventListener('dragleave', leave)
       removeEventListener('drop', drop)
@@ -158,7 +166,7 @@ function FileInput() {
     <input ref={input} type="file" hidden data-testid="file" onChange={(event) => {
       const file = event.currentTarget.files?.[0]
       event.currentTarget.value = ''
-      if (file) void openChosen({ file })
+      if (file && !answered({ file })) void takeFile({ file })
     }} />
   )
 }

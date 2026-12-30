@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { fullTime, seconds, shortTime, sizeText, typedTime } from '../../src/ui/words.ts'
+import { fullTime, lengthText, seconds, shortTime, sizeText, typedTime } from '../../src/ui/words.ts'
 
 test.each([
   ['3109', 1869], ['31:09', 1869], ['31:09.5', 1869.5], ['3109,5', 1869.5], ['1:02:03', 3723],
@@ -17,4 +17,9 @@ test('clocks and sizes keep a steady shape', () => {
 
 test('lengths of a minute or more say the minutes', () => {
   expect([6.5, 59.96, 60, 475, 3600].map(seconds)).toEqual(['6.5 s', '1 min', '1 min', '7 min 55 s', '60 min'])
+})
+
+test('a length is shown to the nearest millisecond, not rounded down', () => {
+  expect([13.299999, 13.2996, 13.2994, 59.9999, 0].map(lengthText))
+    .toEqual(['00:13.3', '00:13.3', '00:13.299', '01:00', '00:00'])
 })

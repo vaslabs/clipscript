@@ -1,52 +1,67 @@
-import { signal } from '@preact/signals'
 import { useRef } from 'preact/hooks'
-import type { Id } from '../model/project.ts'
-import { formatTime, partLength } from '../model/time.ts'
+import type { Id, Part } from '../model/project.ts'
+import { cutLength, formatTime, partLength } from '../model/time.ts'
+import { Effects, WholeClip } from './Effects.tsx'
+import { tab } from './panel.ts'
 import { ScriptPanel } from './ScriptPanel.tsx'
-import { clip, readOnly, retime, retimeHere, say, selectedIndex } from './studio.ts'
+import { clip, leaveCut, project, readOnly, retime, retimeHere, say, selectedIndex, wholeChosen } from './studio.ts'
 import { fullTime, seconds, typedTime } from './words.ts'
 
-export const tab = signal<'cut' | 'script'>('cut')
+function choose(event: KeyboardEvent): void {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  tab.value = tab.value === 'effects' ? 'script' : 'effects'
+  document.getElementById(`tab-${tab.value}`)?.focus()
+}
 
-/** The right side: the chosen cut, or the script. */
+/** The right side: what is chosen on the left and its effects, or the script. */
 export function Details() {
-  const choose = (event: KeyboardEvent) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    event.stopPropagation()
-    tab.value = tab.value === 'cut' ? 'script' : 'cut'
-    document.getElementById(`tab-${tab.value}`)?.focus()
-  }
   return (
     <section class="right" aria-label="Details">
       <div class="phead">
         <div class="seg" role="tablist" onKeyDown={choose}>
-          {(['cut', 'script'] as const).map((one) => (
+          {(['effects', 'script'] as const).map((one) => (
             <button key={one} id={`tab-${one}`} role="tab" aria-selected={tab.value === one}
               tabIndex={tab.value === one ? 0 : -1} aria-controls="details"
-              onClick={() => { tab.value = one }}>{one === 'cut' ? 'Cut' : 'Script'}</button>
+              onClick={() => { tab.value = one }}>{one === 'effects' ? 'Effects' : 'Script'}</button>
           ))}
         </div>
       </div>
-      <div id="details" class="panel" role="tabpanel" aria-labelledby={`tab-${tab.value}`}>
-        {tab.value === 'cut' ? <CutTimes /> : <ScriptPanel />}
+      <div id="details" class="panel" role="tabpanel" aria-labelledby={`tab-${tab.value}`}
+        onClickCapture={leaveCut} onKeyDownCapture={leaveCut}>
+        {tab.value === 'effects' ? <Chosen /> : <ScriptPanel />}
       </div>
     </section>
   )
 }
 
-function CutTimes() {
+function Chosen() {
   const part = clip.value!.parts[selectedIndex.value]
-  if (!part)
-    return <p class="box dim">The start and end of a cut show here once you mark one.</p>
+  if (!part && !wholeChosen.value)
+    return <p class="box dim">The times and effects of a cut show here once you mark one.</p>
   return (
-    <div class="box">
-      <h2>Cut {selectedIndex.value + 1} <span class="dim num">{seconds(partLength(part))}</span></h2>
+    <div class="scroll">
+      <div class="box">
+        {part ? <CutTimes part={part} /> : <WholeClip of={clip.value!} />}
+        <Effects />
+      </div>
+    </div>
+  )
+}
+
+function CutTimes({ part }: { part: Part }) {
+  const { media } = project.value!
+  const [length, plays] = [seconds(cutLength(part, media)), seconds(partLength(part, media))]
+  return (
+    <>
+      <h2>Cut {selectedIndex.value + 1} <span class="dim num">
+        {length === plays ? length : `${length} of recording, plays for ${plays}`}</span></h2>
       <div class="times">
         <TimeField key={`${part.id} start`} id={part.id} edge="start" label="Start" shortcut="[" at={part.start} />
         <TimeField key={`${part.id} end`} id={part.id} edge="end" label="End" shortcut="]" at={part.end} />
       </div>
-    </div>
+    </>
   )
 }
 

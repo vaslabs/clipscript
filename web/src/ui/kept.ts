@@ -1,0 +1,33 @@
+/** Which music and pictures are really kept in this browser. */
+import { signal } from '@preact/signals'
+import type { Id, Media, Project } from '../model/project.ts'
+import { filesOf } from '../store/db.ts'
+
+/** Files that the browser couldn't store. They are here until the page closes. */
+export const unstored = signal<ReadonlyMap<Id, File>>(new Map())
+/** Files that the project uses, but that are not in this browser. */
+export const missing = signal<ReadonlySet<Id>>(new Set())
+
+/** Remembers how storing a file went: `held` is the file if it couldn't be stored. */
+export function noteFile(id: Id, held?: File): void {
+  const next = new Map(unstored.value)
+  if (held) next.set(id, held)
+  else next.delete(id)
+  unstored.value = next
+  missing.value = new Set([...missing.value].filter((one) => one !== id))
+}
+
+const extras = ({ media }: Project) => media.filter((one) => one.kind !== 'recording')
+
+export const unstoredIn = (project: Project | null): Media[] =>
+  project ? extras(project).filter((one) => unstored.value.has(one.id)) : []
+export const missingIn = (project: Project): Media[] =>
+  extras(project).filter((one) => missing.value.has(one.id))
+
+/** Looks for the files of a project that was opened. */
+export async function findMissing(project: Project): Promise<ReadonlySet<Id>> {
+  const wanted = extras(project)
+  if (!wanted.length) return new Set()
+  const stored = new Set((await filesOf(project.id)).map((one) => one.mediaId))
+  return new Set(wanted.map((one) => one.id).filter((id) => !stored.has(id) && !unstored.value.has(id)))
+}

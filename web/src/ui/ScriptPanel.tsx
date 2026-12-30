@@ -1,14 +1,21 @@
 import type { VNode } from 'preact'
-import { generateScript, ScriptProblem } from '../script/generate.ts'
+import { whyNoScript } from '../script/why.ts'
+import { scriptOf, showSpot } from './panel.ts'
 import { clip, project, say, selectedIndex } from './studio.ts'
 
 export function ScriptPanel() {
-  let text: string
-  try {
-    text = generateScript(project.value!, clip.value!.id)
-  } catch (error) {
-    if (!(error instanceof ScriptProblem)) throw error
-    return <p class="box dim">{error.message}</p>
+  const { id } = clip.value!
+  const text = scriptOf(project.value!, id)
+  if (typeof text !== 'string') {
+    const { message, at } = text
+    if (!at) return <p class="box dim">{message}</p>
+    return (
+      <div class="box stack">
+        <p class="hint">There is no script yet. {whyNoScript(clip.value!, text)}</p>
+        <button class="btn" onClick={() => showSpot(id, at)}>
+          Show this {at.effectId ? 'text' : 'cut'}</button>
+      </div>
+    )
   }
   const copy = () => navigator.clipboard.writeText(text).then(() => say('Script copied.'),
     () => say("The browser didn't allow copying. Select the text and press Ctrl+C.", { bad: true }))

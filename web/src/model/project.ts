@@ -1,6 +1,7 @@
 import {
   cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
-  lengthAfter, lengthsThrough, type Rate,
+  lengthAfter, lengthsThrough, partLength, type Rate,
+  tidyNumber,
 } from './time.ts'
 
 export type Id = string
@@ -115,6 +116,8 @@ export type EffectContext = {
   mediaId?: Id
   /** The effects that apply there: slow motion makes text cover less of the recording. */
   effects?: readonly Effect[]
+  /** How long the place is, if that is not exactly the time between start and end. */
+  length?: number
 }
 
 /** As watched. */
@@ -151,7 +154,7 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
     case 'mute': return { id, type }
     case 'denoise': return { id, type, mode: 'gentle' }
     case 'fade-out': {
-      const length = floorToMillisecond(span.end - span.start)
+      const length = floorToMillisecond(context.length ?? span.end - span.start)
       return { id, type, length: length > 0 ? Math.min(1, length) : 1 }
     }
     case 'black-and-white': return { id, type }
@@ -226,7 +229,8 @@ function hasTwoFrames({ start, end }: Range, fps: Rate): boolean {
  */
 export function lengthened(part: Part, media: readonly Media[]): Part {
   const { fps, duration = Infinity } = media.find((one) => one.id === part.mediaId) ?? {}
-  if (!fps || part.start < 0 || cutLength(part) <= 0 || part.end > duration + 1e-6
+  if (!fps || part.start < 0 || floorToMillisecond(part.end) <= floorToMillisecond(part.start)
+      || part.end > duration + 1e-6
       || hasTwoFrames(part, fps)) return part
   const third = frameTime(firstFrameFrom(part.start, fps) + 2, fps)
   const longer = { ...part, end: floorToMillisecond(Math.max(part.end, Math.min(third, duration))) }
@@ -302,8 +306,46 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
 }
 
 /** The times the finish of a clip may use, or null while it has no cuts. */
-export function finishSpan(clip: Clip): Range | null {
-  return clip.parts.length ? { start: 0, end: joinedLengthOf(clip) } : null
+export function finishSpan(clip: Clip, media: readonly Media[]): Range | null {
+  return clip.parts.length ? { start: 0, end: joinedLengthOf(clip, media) } : null
+}
+
+// Keeping times inside
+
+/** Text needs at least this long to be noticed. */
+const SHORTEST = 0.5
+
+/**
+ * A time range made to fit. What is still inside stays where it is. If too little would be left
+ * to notice, it moves inside at its old length instead, so nobody's words disappear.
+ */
+function fitRange(range: Range, span: Range): Range {
+  const inside = { start: Math.max(range.start, span.start), end: Math.min(range.end, span.end) }
+  if (inside.start === range.start && inside.end === range.end) return range
+  const length = range.end - range.start
+  if (inside.end - inside.start >= Math.min(SHORTEST, length)) return inside
+  const kept = Math.min(length, span.end - span.start)
+  const start = Math.min(Math.max(range.start, span.start), span.end - kept)
+  return { start: floorToMillisecond(start), end: floorToMillisecond(start + kept) }
+}
+
+/** Effects made to fit after their cut or clip changed. */
+export function fitEffects(effects: Effect[], span: Range | null, length: number): Effect[] {
+  if (effects.length > MAX_EFFECTS) throw new EditError(TOO_MANY_EFFECTS)
+  if (!span) return effects
+  const lengths = lengthsThrough(length, effects)
+  const whole = { start: span.start, end: floorToMillisecond(span.end) }
+  return effects.map((effect, i) => {
+    if ((effect.type === 'text' || effect.type === 'shake') && effect.range) {
+      const range = fitRange(effect.range, whole)
+      return range === effect.range ? effect : { ...effect, range }
+    }
+    if (effect.type === 'fade-out') {
+      const longest = floorToMillisecond(lengths[i]!)
+      return effect.length > longest ? { ...effect, length: longest } : effect
+    }
+    return effect
+  })
 }
 
 // Reading. Everything is copied field by field, so nothing unexpected gets through.
@@ -427,13 +469,26 @@ function readEffects(value: unknown, where: string): Effect[] {
   return list.map((one, i) => readEffect(one, new Reader(`${where}, effect ${i + 1}`)))
 }
 
-function checkEffects(effects: Effect[], media: Media[], span: Range | null, length: number,
-  where: string) {
-  const lengths = span && lengthsThrough(length, effects)
+/**
+ * Lengths used to be in milliseconds, and are now exact. Effects that fit either are no mistake:
+ * they are made to fit. `rough` has the longest that a place was, and the times that go with it.
+ */
+function checkEffects(effects: Effect[], media: Media[], exact: Place, rough: Place,
+  where: string): Effect[] {
+  const span = rough.span && { ...rough.span, end: Math.max(rough.span.end, exact.span!.end) }
+  const lengths = span && lengthsThrough(Math.max(exact.length, rough.length), effects)
   effects.forEach((effect, i) => {
     const problem = effectProblem(effect, media, span, lengths && lengths[i]!)
     if (problem) new Reader(`${where}, effect ${i + 1}`).fail(problem)
   })
+  return fitEffects(effects, exact.span, exact.length)
+}
+
+type Place = { span: Range | null; length: number }
+
+/** Without the files, lengths are in milliseconds. */
+function roughLength(part: Part, media: readonly Media[]): number {
+  return Math.max(partLength(part, media), partLength(part, []))
 }
 
 function readClip(value: unknown, media: Media[], where: string): Clip {
@@ -452,16 +507,18 @@ function readClip(value: unknown, media: Media[], where: string): Clip {
     }, media)
     const problem = partProblem(part, media)
     if (problem) inside.fail(problem)
-    checkEffects(part.effects, media, part, cutLength(part), here)
-    return part
+    const [exact, rough] = [media, []].map((known) => ({ span: part, length: cutLength(part, known) }))
+    return { ...part, effects: checkEffects(part.effects, media, exact!, rough!, here) }
   })
   const finish = `${where}, finish`
   const clip = {
     id: read.id(from), name: read.text(from, 'name'), parts,
     finish: readEffects(from.finish, finish),
   }
-  checkEffects(clip.finish, media, finishSpan(clip), joinedLengthOf(clip), finish)
-  return clip
+  const span = finishSpan(clip, media)
+  const rough = tidyNumber(parts.reduce((sum, part) => sum + roughLength(part, media), 0))
+  return { ...clip, finish: checkEffects(clip.finish, media, { span, length: span?.end ?? 0 },
+    { span: span && { start: 0, end: rough }, length: rough }, finish) }
 }
 
 /** A checked copy of a project from storage or a file. Throws ProjectError. */

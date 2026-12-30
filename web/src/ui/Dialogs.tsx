@@ -1,8 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ProjectError } from '../model/project.ts'
+import { type Effect, ProjectError } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
+import { whyNoScript } from '../script/why.ts'
+import { missingIn } from './kept.ts'
+import { scriptOf, showSpot } from './panel.ts'
 import { canStream, chooseTarget, download } from './files.ts'
 import { ShortcutList } from './Shortcuts.tsx'
 import {
@@ -128,10 +131,50 @@ function Problem({ text }: { text?: string | null }) {
   return <div role="alert">{text && <p class="hint bad">{text}</p>}</div>
 }
 
+/** The clips without a script, and a way to what is in the way. */
+function NoScript({ all }: { all: boolean }) {
+  const found = project.value!.clips.flatMap((one) => {
+    const problem = scriptOf(project.value!, one.id)
+    return typeof problem !== 'string' && (all || problem.at) ? [{ one, problem }] : []
+  })
+  if (!found.length) return null
+  return (
+    <div class={all ? '' : 'hint'}>
+      <p>These clips are in the project but have no script:</p>
+      <ul>{found.map(({ one, problem }) => {
+        const { at } = problem
+        return (
+          <li key={one.id}><b>{one.name}</b>: {whyNoScript(one, problem)}{at && <> <button class="link"
+            onClick={() => { close(); showSpot(one.id, at) }}>
+            Show this {at.effectId ? 'text' : 'cut'}</button></>}</li>
+        )
+      })}</ul>
+    </div>
+  )
+}
+
+/** Music and logos that can't go into the zip, because this browser doesn't have them. */
+function NotHere({ names }: { names: string[] }) {
+  const { clips, media } = project.value!
+  const isGone = (one: Effect) => 'mediaId' in one
+    && names.includes(media.find(({ id }) => id === one.mediaId)!.name)
+  const spots = clips.flatMap(({ id, parts, finish }) => [
+    ...parts.flatMap((part) => part.effects.filter(isGone)
+      .map((one) => ({ id, at: { partId: part.id, effectId: one.id } }))),
+    ...finish.filter(isGone).map((one) => ({ id, at: { effectId: one.id } }))])
+  const [first] = spots
+  return (
+    <p class="hint">Missing here, so not in the zip: {names.join(', ')}. {first && <button class="link"
+      onClick={() => { close(); showSpot(first.id, first.at) }}>
+      {spots.length === 1 ? 'Show it' : 'Show the first'}</button>}</p>
+  )
+}
+
 function ExportZip() {
   const { media, clips } = project.value!
   const recording = media.find((one) => one.kind === 'recording')
-  const others = media.filter((one) => one.kind !== 'recording')
+  const absent = missingIn(project.value!)
+  const others = media.filter((one) => one.kind !== 'recording' && !absent.includes(one))
   const [include, setInclude] = useState(false)
   const [share, setShare] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -178,15 +221,13 @@ function ExportZip() {
     <Box title={`Exported ${done.name}`}>
       {done.missing.length > 0 && <p class="hint">Not inside, because the browser couldn't read
         them: {done.missing.map((one) => one.name).join(', ')}.</p>}
-      {done.skipped.length > 0 && (
-        <>
-          <p>These clips are in the project but have no script:</p>
-          <ul>{done.skipped.map((one, i) => <li key={i}><b>{one.clip}</b>: {one.reason}</li>)}</ul>
-        </>
-      )}
+      {done.skipped.length > 0 && <NoScript all />}
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>
     </Box>
   )
+  const unwritten = clips.some(({ id }) => typeof scriptOf(project.value!, id) !== 'string')
+  const wordless = clips.flatMap(({ finish, parts }) => [finish, ...parts.map((one) => one.effects)])
+    .flat().filter((one) => one.type === 'text' && !one.words.trim()).length
   const busy = share !== null
   // While it writes, this only asks to stop. The dialog closes once nothing is left behind.
   const stop = () => { if (busy) cancel.current.abort(); else close() }
@@ -195,9 +236,14 @@ function ExportZip() {
       <p>Keeps the whole project in one file, to back up, send, or run on the command line.</p>
       <dl class="facts">
         <dt>Included</dt>
-        <dd>{clips.length === 1 ? '1 clip, with its script' : `${clips.length} clips, each with its script`}
+        <dd>{unwritten ? count(clips.length, 'clip')
+          : clips.length === 1 ? '1 clip, with its script' : `${clips.length} clips, each with its script`}
           {others.map((one) => <div key={one.id}>{one.name} ({sizeText(one.size)})</div>)}</dd>
       </dl>
+      {absent.length > 0 && <NotHere names={absent.map((one) => one.name).toSorted()} />}
+      <NoScript all={false} />
+      {wordless > 0 && <p class="hint">{count(wordless, 'text')} {wordless === 1
+        ? 'has no words and is left out.' : 'have no words and are left out.'}</p>}
       {recording && (
         <div>
           <label class="check">

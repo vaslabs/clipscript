@@ -101,10 +101,11 @@ describe('export', () => {
     const { blob, skipped } = await exportZip(project, getFile, light)
     expect(skipped).toEqual([
       { clip: 'Empty', reason: 'Empty has no cuts yet, so there is no script to make.' },
-      { clip: 'Party', reason: 'the caption font has no character 🎉' }])
+      { clip: 'Party', reason: '“🎉” on the whole clip: the caption font has no character 🎉.' }])
     const files = await unpack(blob)
     expect(Object.keys(files).filter((name) => name.endsWith('.clj'))).toEqual(['Goal.clj'])
     expect(files['READ-ME.md']).toContain('Empty has no cuts yet')
+    expect(files['READ-ME.md']).toContain('Party: “🎉” on the whole clip: the caption font')
     expect(JSON.parse(files['project.json']!).clips).toHaveLength(3)
   })
 

@@ -8,10 +8,10 @@
  */
 import {
   type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
-  finishSpan, type Id, lengthened,
-  MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId, type Part, partProblem, type Project,
-  type Range, sameNameKey, TOO_MANY_EFFECTS, TOO_MANY_PARTS,
+  finishSpan, fitEffects, type Id, lengthened, MAX_PARTS, type Media, mediaProblem, newId,
+  type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
+import { inBestOrder } from './steps.ts'
 import { cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough } from './time.ts'
 
 export { EditError }
@@ -19,8 +19,6 @@ export { EditError }
 /** Where an effect is: in a cut, or in the clip's finish. */
 export type Place = { clipId: Id; partId?: Id }
 
-/** Text needs at least this long to be noticed. */
-const SHORTEST = 0.5
 /** Players and files disagree a little on where a recording ends. */
 const END_TOLERANCE = 0.05
 
@@ -61,48 +59,16 @@ function updated(project: Project, changes: Partial<Project>): Project {
 }
 
 function withClip(project: Project, clip: Clip): Project {
-  return updated(project, { clips: replaced(project.clips, settled(clip)) })
+  return updated(project, { clips: replaced(project.clips, settled(clip, project.media)) })
 }
 
 // Keeping times inside
 
-/**
- * A time range made to fit. What is still inside stays where it is. If too little would be left
- * to notice, it moves inside at its old length instead, so nobody's words disappear.
- */
-function fitRange(range: Range, span: Range): Range {
-  const inside = { start: Math.max(range.start, span.start), end: Math.min(range.end, span.end) }
-  if (inside.start === range.start && inside.end === range.end) return range
-  const length = range.end - range.start
-  if (inside.end - inside.start >= Math.min(SHORTEST, length)) return inside
-  const kept = Math.min(length, span.end - span.start)
-  const start = Math.min(Math.max(range.start, span.start), span.end - kept)
-  return { start: floorToMillisecond(start), end: floorToMillisecond(start + kept) }
-}
-
-function fitEffects(effects: Effect[], span: Range | null, length: number): Effect[] {
-  if (effects.length > MAX_EFFECTS) throw new EditError(TOO_MANY_EFFECTS)
-  if (!span) return effects
-  const lengths = lengthsThrough(length, effects)
-  const whole = { start: span.start, end: floorToMillisecond(span.end) }
-  return effects.map((effect, i) => {
-    if ((effect.type === 'text' || effect.type === 'shake') && effect.range) {
-      const range = fitRange(effect.range, whole)
-      return range === effect.range ? effect : { ...effect, range }
-    }
-    if (effect.type === 'fade-out') {
-      const longest = floorToMillisecond(lengths[i]!)
-      return effect.length > longest ? { ...effect, length: longest } : effect
-    }
-    return effect
-  })
-}
-
-function settled(clip: Clip): Clip {
+function settled(clip: Clip, media: readonly Media[]): Clip {
   const parts = clip.parts.map((part) =>
-    ({ ...part, effects: fitEffects(part.effects, part, cutLength(part)) }))
+    ({ ...part, effects: fitEffects(part.effects, part, cutLength(part, media)) }))
   const next = { ...clip, parts }
-  return { ...next, finish: fitEffects(clip.finish, finishSpan(next), joinedLengthOf(next)) }
+  return { ...next, finish: fitEffects(clip.finish, finishSpan(next, media), joinedLengthOf(next, media)) }
 }
 
 // Cuts
@@ -219,13 +185,14 @@ function effectsAt(project: Project, place: Place) {
   const clip = need(project.clips, place.clipId, 'clip')
   if (place.partId === undefined) {
     return {
-      effects: clip.finish, span: finishSpan(clip), length: joinedLengthOf(clip),
+      effects: clip.finish, span: finishSpan(clip, project.media),
+      length: joinedLengthOf(clip, project.media),
       put: (finish: Effect[]) => withClip(project, { ...clip, finish }),
     }
   }
   const part = need(clip.parts, place.partId, 'cut')
   return {
-    effects: part.effects, span: part as Range, length: cutLength(part),
+    effects: part.effects, span: part as Range, length: cutLength(part, project.media),
     put: (effects: Effect[]) =>
       withClip(project, { ...clip, parts: replaced(clip.parts, { ...part, effects }) }),
   }
@@ -237,9 +204,9 @@ function effectsAt(project: Project, place: Place) {
  */
 export function effectContext(project: Project, place: Place,
   more: { at?: number; mediaId?: Id } = {}): EffectContext {
-  const { span, effects } = effectsAt(project, place)
+  const { span, effects, length } = effectsAt(project, place)
   const later = place.partId === undefined ? [] : need(project.clips, place.clipId, 'clip').finish
-  return { span: span ?? { start: 0, end: 0 }, effects: [...effects, ...later], ...more }
+  return { span: span ?? { start: 0, end: 0 }, effects: [...effects, ...later], length, ...more }
 }
 
 function tidyEffect(effect: Effect): Effect {
@@ -302,6 +269,13 @@ export function moveEffect(project: Project, place: Place, effectId: Id, to: num
   const { effects, put } = effectsAt(project, place)
   const next = moved(effects, effectId, to, 'effect')
   return next === effects ? project : put(next)
+}
+
+/** Puts the effects of one place in the order that works best. Equal ones keep theirs. */
+export function sortEffects(project: Project, place: Place): Project {
+  const { effects, put } = effectsAt(project, place)
+  const next = inBestOrder(effects)
+  return next.every((one, i) => one === effects[i]) ? project : put(next)
 }
 
 // Clips and the project
@@ -396,9 +370,27 @@ export function updateMedia(project: Project, mediaId: Id,
       if ('mediaId' in effect && effect.mediaId === mediaId)
         checked(effectProblem(effect, all, null, null))
     const parts = clip.parts.map((part) => part.mediaId === mediaId ? refitted(part, all) : part)
-    return settled({ ...clip, parts })
+    return settled({ ...clip, parts }, all)
   })
   return updated(project, { media: all, clips })
+}
+
+function usedMedia(project: Project): Set<Id> {
+  return new Set(project.clips.flatMap((clip) =>
+    [...clip.finish, ...clip.parts.flatMap((part) => part.effects)]
+      .flatMap((effect) => 'mediaId' in effect ? [effect.mediaId] : [])))
+}
+
+/**
+ * After a change: drops the music and pictures whose last effect it removed. Otherwise they
+ * would still be in the zip, and a new version of the same file would be refused for its name.
+ */
+export function forgetUnused(before: Project, after: Project): Project {
+  if (!after.media.some((one) => one.kind !== 'recording')) return after
+  const [was, is] = [usedMedia(before), usedMedia(after)]
+  const media = after.media.filter((one) =>
+    one.kind === 'recording' || is.has(one.id) || !was.has(one.id))
+  return media.length === after.media.length ? after : { ...after, media }
 }
 
 export function removeMedia(project: Project, mediaId: Id): Project {

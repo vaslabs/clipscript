@@ -68,7 +68,7 @@ export function randomProject(random: () => number, media: Media[]): Project {
   const addAny = () => {
     const where = place()
     const span = where.partId ? clip().parts.find((one) => one.id === where.partId)!
-      : finishSpan(clip())!
+      : finishSpan(clip(), media)!
     const type = pick(TYPES)
     const kind = type === 'logo' ? 'image' : 'music'
     let effect = newEffect(type, {

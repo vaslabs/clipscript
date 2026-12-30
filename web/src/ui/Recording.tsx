@@ -1,6 +1,7 @@
 import { computed, useSignalEffect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import { formatTime } from '../model/time.ts'
+import { addText } from './panel.ts'
 import { Icon } from './icons.tsx'
 import { audible, duration, pause, playing, seek, shape, step, still, time, togglePlay, video } from './player.ts'
 import {
@@ -60,6 +61,7 @@ function MarkButtons() {
         onClick={startCut}>{marking ? 'Move start' : 'Start cut'} <kbd>I</kbd></button>
       <button class={`btn ${marking ? 'main' : ''}`} title="End the cut here and add it"
         onClick={endCut}>End cut <kbd>O</kbd></button>
+      <button class="btn" title="Add text at this moment" onClick={addText}>Text <kbd>T</kbd></button>
     </div>
   )
 }

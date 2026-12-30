@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Effect, Project } from '../../src/model/project.ts'
-import { generateScript, ScriptProblem } from '../../src/script/generate.ts'
+import { effectTrouble, generateScript, ScriptProblem } from '../../src/script/generate.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
 test('the example in the plan, exactly', () => {
@@ -127,4 +127,34 @@ test('no script is made that the command line would refuse', () => {
   const greek = goal()
   greek.clips[0]!.finish.push(text('x', 'Γκολ'))
   expect(problem(greek)).toBe('the caption font has no character Γ')
+})
+
+function problemOf(project: Project): ScriptProblem | null {
+  try { generateScript(project, 'c') } catch (error) { return error as ScriptProblem }
+  return null
+}
+
+test('a caption that cannot be shown says which effect it is', () => {
+  const inCut = projectWith([{ id: 'c', name: 'C', finish: [], parts: [
+    part('p', 1, 5), part('q', 1, 5, [text('ok', 'Hi'), text('bad', 'Goal 🎉')])] }])
+  expect(problemOf(inCut)?.at).toEqual({ partId: 'q', effectId: 'bad' })
+  const whole = projectWith([{ id: 'c', name: 'C', finish: [text('bad', 'Goal 🎉')],
+    parts: [part('p', 1, 5)] }])
+  expect(problemOf(whole)?.at).toEqual({ effectId: 'bad' })
+  const empty = projectWith([{ id: 'c', name: 'C', finish: [], parts: [] }])
+  expect(problemOf(empty)?.at).toBeUndefined()
+})
+
+/** What is wrong with the caption `t` in a cut with these effects. */
+const troubleWith = (...effects: Effect[]) => effectTrouble(projectWith([{ id: 'c', name: 'C',
+  parts: [part('p', 1, 5, effects)], finish: [] }]), { clipId: 'c', partId: 'p' }, 't')
+
+test('one caption can be checked in its place, where the shape matters', () => {
+  const tall: Effect = { id: 'v', type: 'vertical', fit: 'center' }
+  const wide = text('t', 'W'.repeat(150))
+  expect(troubleWith(wide)).toBeNull()
+  expect(troubleWith(tall, wide)).toBe('The caption is too long to fit in the frame.')
+  expect(troubleWith(wide, tall)).toBeNull()
+  expect(troubleWith(tall, text('t', 'Hi'))).toBeNull()
+  expect(troubleWith(text('t', 'Hi 🎉'))).toBe('The caption font has no character 🎉.')
 })

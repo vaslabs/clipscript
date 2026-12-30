@@ -23,11 +23,13 @@ test('twenty one-second cuts at 30 fps give exactly 600 frames', () => {
 })
 
 test('frames are shared out so that uneven cuts never drift', () => {
-  // What pipeline/join.py answers: 0.025 s is 1.5 frames, and Python rounds that to 2.
-  const made = plan([0, 1, 2, 3].map((i) => part(`p${i}`, i, i + 0.025)))
-  const each = [0, 1, 2, 3].map((i) =>
+  // What pipeline/join.py answers: three frames at 60 fps are 1.5 at 30, and they add up.
+  const made = plan([{ ...part('a', 0, 1), mediaId: 'slower' },
+    ...[1, 2, 3, 4].map((i) => part(`p${i}`, i, i + 0.05))])
+  const each = [0, 1, 2, 3, 4].map((i) =>
     Array.from({ length: made.frameCount }, (_, n) => made.frameAt(n).part).filter((p) => p === i).length)
-  expect(each).toEqual([2, 1, 2, 1])
+  expect(each[0]).toBe(30)
+  expect(each.slice(1).toSorted()).toEqual([1, 1, 2, 2])
 })
 
 test('the size and rate are those of the first cut', () => {

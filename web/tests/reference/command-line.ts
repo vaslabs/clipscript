@@ -1,6 +1,6 @@
 /** Runs the real command-line tool, on small media made here. */
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { cpus, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -10,9 +10,10 @@ import { run } from '../media.ts'
 export const ROOT = resolve(import.meta.dirname, '../../..')
 const runs = promisify(execFile)
 
-export function temporaryFolder(): { path: string; remove: () => void } {
+/** Call `make` in beforeAll: Playwright can run a file's hooks again after `remove`. */
+export function temporaryFolder(): { path: string; make: () => void; remove: () => void } {
   const path = mkdtempSync(join(tmpdir(), 'studio-'))
-  return { path, remove: () => rmSync(path, { recursive: true, force: true }) }
+  return { path, make: () => { mkdirSync(path, { recursive: true }) }, remove: () => rmSync(path, { recursive: true, force: true }) }
 }
 
 export type Outcome = { ok: boolean; output: string }

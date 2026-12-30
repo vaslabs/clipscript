@@ -161,13 +161,15 @@ An imported project may hold others, such as a whole-clip zoom. Show and edit th
 
 The reason: whole-clip steps run after `join`, so a whole-clip `vertical` runs after text inside cuts. I rendered both with `./make-video.sh` on generated video. With `(vertical :blur)` at the end, the caption came out at about half the size **and a blurred ghost of it appeared in the background**. With `vertical` in each cut, it was full size and clean.
 
+Changing *Shape* or *Picture* for all cuts keeps the side of each cut. If a change takes a side away, the message says so, and the side comes back when the screen is filled again.
+
 If cuts differ, *Shape* selects neither option and says "Set per cut".
 
 ### Where new text goes
 
 | Situation | Text goes to |
 |---|---|
-| *Whole clip* selected | the whole clip, in finished time |
+| *Whole clip* selected | the whole clip, in finished time. `T` adds 2 s at the playhead; the *Text* button adds text that lasts the whole clip |
 | Playhead inside the selected cut, its exact end included | the selected cut |
 | Playhead inside another cut | that cut, which becomes selected |
 | Outside every cut | the start of the selected cut, and it says so |
@@ -176,7 +178,9 @@ The exact end matters: `O` leaves the playhead there. Without that rule, the moc
 
 Text lasts 2 s **as watched**, so it takes 1 s of recording at half speed. If the playhead is at the cut's end, the text starts at the cut's start. *Whole cut* removes the times.
 
-Trimming a cut shortens its text and shakes to fit. If nothing is left of one, it is removed and the message offers *Undo*.
+Trimming a cut shortens its text and shakes to fit. If too little is left of one, it moves inside the cut. Text on the whole clip keeps its time when cuts change, and the message says so: "“GOAL” still starts at 00:04 in the clip."
+
+Words are always kept as typed. If the caption font lacks a character or they don't fit, the field, the row, the cut, the script and the export all say so, and the clip has no script until they are changed.
 
 ## 9. Screens and states
 
@@ -207,6 +211,8 @@ Names in *italics* are entries in the mockup's menu.
 | *Saving*, *Saved video*, *Save failed* | Percent, frames, time left, Cancel; then done, or why not and what to do. |
 | *Second tab* | Read-only with a banner. Playing, copying the script, exporting and saving still work. When the other tab closes, editing turns on. |
 | *Not saved* | Red status and banner with the real cause and *Export zip*. It stays until a save works. |
+| *Music or logo not saved* | Red status that names the file. The page asks before it closes, until the zip is exported. |
+| *Music or logo missing* | Its row says so, with *Choose it again*; the export dialog says it won't be in the zip. |
 | *Offline* | Only the status changes, because everything still works. |
 | *Update ready* | Banner with *Reload*. Never reloads by itself. |
 
@@ -237,7 +243,11 @@ Rules the plan leaves open:
 - Arrow keys belong to a focused slider, menu or choice group. Otherwise they step frames or choose cuts.
 - `↓` past the last cut selects *Whole clip*.
 - Choosing a cut moves the playhead to its start.
-- If a cut in the list has the focus, choosing another moves the focus with it, so `Delete` and `Alt+↑` act on the cut with the ring around it.
+- The cuts and *Whole clip* are one tab stop, on the chosen one. `↑` and `↓` move the focus and the choice together; focus alone chooses nothing. `Delete` and `Alt+↑` act on the row with the ring around it.
+- After a click in an effect, or Enter in its words, its row has the focus: `Delete` and `Alt+↑` act on that effect. Elsewhere in the right panel they do nothing and say so.
+- If the row with the focus goes away, the next row gets it, or the first *Add* button.
+- `Delete` removes a cut only while its row or its block has the focus, or right after choosing or marking it. After any work in the right panel, it removes nothing until a cut is chosen again.
+- A slider gives the arrows back once the mouse lets go of it.
 - `I` and `O` in the clip preview add nothing and offer to switch to the recording.
 - `Ctrl+S` opens the export dialog with *Export zip* focused, so Enter finishes.
 - `Escape` closes a dialog or menu, leaves a field, or cancels a cut in progress.
@@ -309,7 +319,7 @@ Sentence case. Say what happened, then what to do. No exclamation marks and no c
 | `T` without cuts | Mark a cut first, then add text to it. |
 | Bad time | Type a time like 31:09 or 31:09.5. |
 | Time past the end | The recording is 46:36.2 long. |
-| Trim removed text | Text outside the cut was removed. Undo |
+| Trim moved text | Text was moved to stay inside the cut. Undo |
 | 100 cuts | A clip can have up to 100 cuts. Start a new clip for more. |
 | Same file name | This project already has a different file called track.wav. Rename the new one and add it again. |
 | Missing character | The same message as the Python tool, under the words field. |

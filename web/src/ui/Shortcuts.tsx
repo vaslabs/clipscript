@@ -1,7 +1,9 @@
 import { signal } from '@preact/signals'
+import { letGo, pressedByKeys } from './focus.ts'
+import { addText } from './panel.ts'
 import { pause, seek, step, time, togglePlay } from './player.ts'
 import {
-  dialog, endCut, forgetMark, mark, moveCut, note, pickNext, project, redo, removeCut, retimeHere, screen,
+  dialog, endCut, forgetMark, isAboutCut, mark, moveCut, note, pickNext, project, redo, removeCut, retimeHere, say, screen,
   selected, selectedIndex, startCut, undo,
 } from './studio.ts'
 
@@ -36,14 +38,15 @@ const GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
   { name: 'Cut', shortcuts: [
     { keys: ['I'], does: 'Start a cut', actions: { i: startCut } },
     { keys: ['O'], does: 'End it and add it', actions: { o: endCut } },
+    { keys: ['T'], does: 'Add text here', actions: { t: addText } },
     { keys: ['[', ']'], does: 'Start or end the chosen cut here', actions: {
       '[': () => retimeHere('start'), ']': () => retimeHere('end') } },
-    { keys: ['↑', '↓'], does: 'Choose a cut', actions: {
+    { keys: ['↑', '↓'], does: 'Choose a cut, or the whole clip', actions: {
       ArrowUp: () => pickNext(-1), ArrowDown: () => pickNext(1) } },
     { keys: ['Alt+↑', 'Alt+↓'], does: 'Move it', actions: {
       'Alt+ArrowUp': () => moveCut(selected.value, selectedIndex.value - 1),
       'Alt+ArrowDown': () => moveCut(selected.value, selectedIndex.value + 1) } },
-    { keys: ['Delete'], does: 'Remove it', actions: { Delete: removeCut } },
+    { keys: ['Delete'], does: 'Remove the cut or effect you chose last', actions: { Delete: removeCut } },
   ] },
   { name: 'Project', shortcuts: [
     { keys: ['Ctrl+Z'], does: 'Undo', actions: { 'Ctrl+z': undo } },
@@ -66,7 +69,10 @@ function nameOf(event: KeyboardEvent): string {
     + (event.shiftKey ? 'Shift+' : '') + key
 }
 
-const TYPING = 'input:not([type=checkbox]), textarea, select, [contenteditable]'
+const TYPING = 'input:not([type=checkbox], [type=range], [type=color]), textarea, select, '
+  + '[contenteditable]'
+/** What a slider does itself. All other keys go on working after someone used one. */
+const SLIDES = /^(Arrow.*|Home|End|Page.*|Delete)$/
 
 export function onKey(event: KeyboardEvent): void {
   // A dialog has the keyboard to itself. AltGr is for typing characters.
@@ -74,14 +80,20 @@ export function onKey(event: KeyboardEvent): void {
   const name = nameOf(event)
   const target = event.target as Element
   if (target.matches(TYPING)) {
-    if (event.key === 'Enter' || event.key === 'Escape') (target as HTMLElement).blur()
-    if (name !== 'Ctrl+s') return
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      // Enter would go on to press what gets the focus now.
+      event.preventDefault()
+      letGo(target as HTMLElement)
+    }
+    const undoes = target.matches('select') && /^Ctrl\+(Shift\+)?z$/.test(name)
+    if (name !== 'Ctrl+s' && !undoes) return
   }
+  if (target.matches('[type=range]') && SLIDES.test(event.key)) return
   if (name === '?' && screen.value.kind !== 'editor') { dialog.value = { kind: 'keys' }; return }
   if (name === 'Ctrl+s' && project.value) event.preventDefault()
   if (screen.value.kind !== 'editor') return
   // A button reached with Tab is pressed by Space and Enter.
-  if ((event.key === ' ' || event.key === 'Enter') && target.matches('button:focus-visible')) return
+  if ((event.key === ' ' || event.key === 'Enter') && pressedByKeys(target)) return
   if (event.key === 'Escape') {
     if (note.value) note.value = null
     else if (mark.value !== null) forgetMark()
@@ -91,6 +103,12 @@ export function onKey(event: KeyboardEvent): void {
   const action = ACTIONS.get(name)
   if (!action) return
   event.preventDefault()
+  // An effect takes these keys itself. Anywhere else on that side they are not about the cut,
+  // and neither is Delete after work there, unless the cut itself has the focus.
+  if (/^(Delete|Alt\+Arrow(Up|Down))$/.test(name) && target.closest('.right')
+    || name === 'Delete' && !isAboutCut() && !target.closest('.cut, .blk')) {
+    return say(`Nothing was ${name === 'Delete' ? 'removed' : 'moved'}. Choose the cut on the left first.`)
+  }
   // Holding a key repeats a movement, but never adds or removes more.
   if (event.repeat && !/Arrow|^[jl]$|^Ctrl\+(Shift\+)?z$/.test(name)) return
   action()

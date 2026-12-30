@@ -17,18 +17,34 @@ const pickers = globalThis as unknown as Pickers
 
 const VIDEOS = ['.mkv', '.mp4', '.mov', '.webm', '.m4v']
 const ZIP: PickerType = { description: 'Clipscript project', accept: { 'application/zip': ['.zip'] } }
-const VIDEO: PickerType = { description: 'Recordings', accept: { 'video/*': VIDEOS } }
+const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac']
+const PICTURES = ['.png', '.jpg', '.jpeg', '.webp']
+type Kind = 'video' | 'zip' | 'music' | 'image'
+const TYPES: Record<Kind, PickerType> = {
+  zip: ZIP,
+  video: { description: 'Recordings', accept: { 'video/*': VIDEOS } },
+  music: { description: 'Music', accept: { 'audio/*': SOUNDS } },
+  image: { description: 'Pictures', accept: { 'image/*': PICTURES } },
+}
 
 /** The plain way in, for browsers without the picker. It is always on the page. */
 let input: HTMLInputElement | null = null
+let answer: ((chosen: Chosen | null) => void) | null = null
 export function setInput(element: HTMLInputElement | null): void { input = element }
+/** What the plain input got, or null if the person changed their mind. False if nobody asked. */
+export function answered(chosen: Chosen | null): boolean {
+  const asked = answer
+  answer = null
+  asked?.(chosen)
+  return asked !== null
+}
 
-/** Null if the person changes their mind, or if the plain input will report the file later. */
-export async function choose(kind: 'video' | 'zip'): Promise<Chosen | null> {
+/** Null if the person changes their mind. */
+export async function choose(kind: Kind): Promise<Chosen | null> {
   if (pickers.showOpenFilePicker) {
     try {
       const [handle] = await pickers.showOpenFilePicker({
-        id: kind, types: [kind === 'video' ? VIDEO : ZIP],
+        id: kind, types: [TYPES[kind]],
       })
       return handle ? { file: await handle.getFile(), handle } : null
     } catch (error) {
@@ -36,11 +52,19 @@ export async function choose(kind: 'video' | 'zip'): Promise<Chosen | null> {
       throw error
     }
   }
-  if (input) {
-    input.accept = kind === 'video' ? `video/*,${VIDEOS.join()}` : '.zip,application/zip'
-    input.click()
-  }
-  return null
+  if (!input) return null
+  answered(null)
+  const asked = new Promise<Chosen | null>((resolve) => { answer = resolve })
+  input.accept = Object.entries(TYPES[kind].accept).flat(2).join()
+  input.click()
+  return asked
+}
+
+/** Music or a picture, by its name if the browser doesn't know its type. */
+export function mediaKind(file: File): 'music' | 'image' | null {
+  const ending = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase() ?? ''
+  if (file.type.startsWith('audio/') || SOUNDS.includes(ending)) return 'music'
+  return PICTURES.includes(ending) || file.type.startsWith('image/') ? 'image' : null
 }
 
 export function isZip(file: File): boolean {

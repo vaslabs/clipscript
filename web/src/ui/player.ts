@@ -61,16 +61,16 @@ export function toRate(fps: number): [number, number] {
   return [Math.round(fps * 1000), 1000]
 }
 
-function ready(file: Blob): Promise<void> {
+function ready(file: Blob, on: HTMLVideoElement): Promise<void> {
   return new Promise((resolve, reject) => {
     const listening = new AbortController()
     const options = { signal: listening.signal }
     const fail = () => { listening.abort(); reject(new CantPlay('player')) }
-    video.src = URL.createObjectURL(file)
-    video.addEventListener('error', fail, options)
-    video.addEventListener('loadeddata', () => {
+    on.src = URL.createObjectURL(file)
+    on.addEventListener('error', fail, options)
+    on.addEventListener('loadeddata', () => {
       // If only the sound can be played, there is no picture size.
-      if (!video.videoWidth) return fail()
+      if (!on.videoWidth) return fail()
       listening.abort()
       resolve()
     }, options)
@@ -102,13 +102,27 @@ export async function inspect(file: Blob): Promise<Facts> {
   return facts
 }
 
+/** Makes sure that a file could be shown, and leaves the one on screen alone. Throws CantPlay. */
+export async function check(file: Blob): Promise<void> {
+  await inspect(file)
+  const trial = document.createElement('video')
+  trial.muted = true
+  try {
+    await ready(file, trial)
+  } finally {
+    URL.revokeObjectURL(trial.src)
+    trial.removeAttribute('src')
+    trial.load()
+  }
+}
+
 /** Shows a file. Throws CantPlay. Length and frame rate come from the file, not the player. */
 export async function load(file: Blob): Promise<Facts> {
   unload()
   const mine = ++loads
   const opened = await openFile(file)
   try {
-    if (mine === loads) await ready(file)
+    if (mine === loads) await ready(file, video)
     if (mine !== loads) throw new Error('This file is no longer wanted.')
   } catch (error) {
     opened.close()

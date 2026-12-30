@@ -30,8 +30,9 @@ export function readNumber(squares: ArrayLike<number>): number {
 export const BEEP_AT = 2
 export const TONE = { left: 440, right: 880, level: 0.5 }
 
-/** Writes a 1920x1080 H.264 and AAC recording. */
-export function makeRecording(path: string, seconds: number, rate = '60') {
+/** Writes an H.264 and AAC recording. `timescale` is for .mp4 only. */
+export function makeRecording(path: string, seconds: number, rate = '60', size = '1920:1080',
+  timescale?: number) {
   const squares =
     `if(between(X,2,${DIGITS + 1})*(between(Y,1,3)+between(Y,5,7)),` +
     `255*mod(floor(N/pow(2,X-2))+gte(Y,5),2),0)`
@@ -42,8 +43,9 @@ export function makeRecording(path: string, seconds: number, rate = '60') {
     ...['-v', 'error', '-y'],
     ...['-f', 'lavfi', '-i', `color=black:s=16x9:r=${rate}:d=${seconds},format=gray,geq=lum='${squares}'`],
     ...['-f', 'lavfi', '-i', `aevalsrc='${sound}':s=48000:c=stereo:d=${seconds}`],
-    ...['-vf', 'scale=1920:1080:flags=neighbor,format=yuv420p'],
+    ...['-vf', `scale=${size}:flags=neighbor,format=yuv420p`],
     ...['-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-c:a', 'aac', '-b:a', '192k'],
+    ...(timescale ? ['-video_track_timescale', String(timescale)] : []),
     path,
   ])
 }

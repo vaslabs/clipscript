@@ -125,6 +125,11 @@ export async function loadFile(mediaId: Id): Promise<StoredFile | null> {
   return await (await database()).get('files', mediaId) ?? null
 }
 
+/** The copies kept for a project, also of files that it no longer uses. */
+export async function filesOf(projectId: Id): Promise<StoredFile[]> {
+  return (await (await database()).getAll('files')).filter((one) => one.projectId === projectId)
+}
+
 /** Asks the browser not to clear our storage when the disk gets full. */
 export function keepStorage(): void {
   navigator.storage?.persist?.().catch(() => {})

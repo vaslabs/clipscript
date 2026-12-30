@@ -9,6 +9,12 @@ export function seconds(length: number): string {
   return `${Math.floor(whole / 60)} min${whole % 60 ? ` ${whole % 60} s` : ''}`
 }
 
+/**
+ * A length or a moment that was added up, to the nearest millisecond. Times that choose a frame
+ * are rounded down instead, by formatTime.
+ */
+export const lengthText = (length: number) => formatTime(Math.round(length * 1000) / 1000)
+
 /** To a tenth of a second, for lists. The exact time is shown where it can be changed. */
 export const shortTime = (at: number) => formatTime(Math.round(at * 10) / 10)
 

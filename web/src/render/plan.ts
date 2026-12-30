@@ -8,10 +8,11 @@
  * any finished frame can be traced back to its recording.
  */
 import type {
-  Animation, DenoiseMode, Effect, Id, Media, Part, Position, Project, TextSize,
+  Animation, DenoiseMode, Effect, Id, Media, Position, Project, Range, TextSize,
 } from '../model/project.ts'
 import {
-  cutLength, floorToMillisecond, joinedLengthOf, partLength, type Rate, roundEven, tidyNumber,
+  effectRange, exactCuts, firstFrameIn, floorToMillisecond, frameCounts, joinedLengthOf,
+  type Rate, roundEven, tidyNumber, timescaleOf,
 } from '../model/time.ts'
 import { shownWords } from '../script/generate.ts'
 
@@ -105,19 +106,6 @@ function frameFrom(seconds: number, fps: number): number {
   return Math.ceil(Number((seconds * fps).toFixed(3)))
 }
 
-/** How many frames each cut gets, as frame_counts in pipeline/join.py. */
-export function frameCounts(lengths: readonly number[], fps: number): number[] {
-  const counts: number[] = []
-  let [length, sum] = [0, 0]
-  for (const part of lengths) {
-    length += part
-    const count = Math.max(1, roundEven(length * fps) - sum)
-    counts.push(count)
-    sum += count
-  }
-  return counts
-}
-
 /** Frame i is shown from `start + i / fps` seconds. */
 type Stream = Size & {
   rate: Rate
@@ -131,7 +119,12 @@ type Stream = Size & {
   at(i: number): PlannedFrame
 }
 /** What times in a script refer to, and how long that lasts as watched. */
-type Clock = { start: number; end: number; length: number }
+type Clock = Range & {
+  length: number
+  /** The times that people see, in milliseconds. */
+  seen: Range
+  rate: Rate
+}
 
 /** Seconds as watched, for a time on the clock. */
 function watched(time: number, { start, end, length }: Clock): number {
@@ -150,34 +143,23 @@ function shownAt(n: number, rate: Rate, stream: Stream, clock: Rate, speed: numb
   const whole = clock[0] * rate[1]
   const nearest = (ticks: number) => Math.floor((2 * ticks * clock[1] * rate[0] + whole) / (2 * whole))
   const place = (i: number) => nearest(retime(stream.ticks(i)))
-  const lasting = Math.round(clock[0] * stream.rate[1] / (clock[1] * stream.rate[0]))
-  const end = nearest(retime(stream.ticks(stream.count - 1)) + lasting)
+  const lasting = Math.round(stream.clock[0] * stream.rate[1] / (stream.clock[1] * stream.rate[0]))
+  const end = nearest(retime(stream.ticks(stream.count - 1) + lasting))
   const past = Math.ceil((n + 1) * rate[1] / rate[0] * speed * stream.fps) + 2
   let i = Math.min(stream.count - 1, past)
   while (i > 0 && place(i) > Math.min(n, end - 1)) i--
   return i
 }
 
-/** The ticks in a second of a file. If they weren't noted, those that ffmpeg itself would use. */
-function timescaleOf(media: Media, [count]: Rate): number {
-  if (media.timescale) return media.timescale
-  if (/\.(mkv|webm)$/i.test(media.name)) return 1000
-  let ticks = count
-  while (ticks < 10_000) ticks *= 2
-  return ticks
-}
-
-function source(part: Part, media: Media): Stream {
+function source({ start, end }: Range, media: Media): Stream {
   if (!media.width || !media.height || !media.fps || media.hasAudio === undefined)
     throw new RangeError(`the size, frame rate or sound of ${media.name} is unknown`)
   const rate: Rate = [media.fps[0], media.fps[1]]
   const fps = rate[0] / rate[1]
   const timescale = timescaleOf(media, rate)
   const tick = (frame: number) => Math.round(frame * rate[1] * timescale / rate[0])
-  const [start, end] = [floorToMillisecond(part.start), floorToMillisecond(part.end)]
   const from = Math.round(start * timescale)
-  let first = Math.max(0, Math.floor(start * fps) - 1)
-  while (tick(first) < from) first++
+  const first = firstFrameIn(media, rate, start)
   // The length counts from the first frame, not from the start of the cut.
   const lasting = Math.round(tidyNumber(end - start) * timescale)
   let last = first + Math.ceil((end - start) * fps) + 1
@@ -289,11 +271,10 @@ function text(stream: Stream, effect: Extract<Effect, { type: 'text' }>, clock: 
   const words = shownWords(effect.words)
   if (!words) return stream
   const { width, height, fps } = stream
-  const { id, position, animation, size, color, range } = effect
-  const start = range ? watched(floorToMillisecond(range.start), clock) : 0
-  const duration = range
-    ? tidyNumber(watched(Math.min(floorToMillisecond(range.end), clock.end), clock) - start)
-    : clock.length
+  const { id, position, animation, size, color } = effect
+  const range = effect.range && effectRange(effect.range, clock.seen, clock, clock.rate)
+  const start = range ? watched(range.start, clock) : 0
+  const duration = range ? tidyNumber(watched(range.end, clock) - start) : clock.length
   const first = frameFrom(start, fps)
   const last = Math.max(first + 1, frameFrom(start + duration, fps))
   const held = last >= frameFrom(clock.length, fps)
@@ -329,10 +310,10 @@ function shake(before: Stream, effect: Extract<Effect, { type: 'shake' }>, clock
     ...before, start: from / fps, clock: before.rate, ticks: (i) => from + i,
   }
   const strength = tidyNumber(effect.strength)
-  const moment = (time: number) => (floorToMillisecond(time) - clock.start) * clock.length
-    / (clock.end - clock.start)
-  const start = roundEven(moment(effect.range.start) * fps)
-  const end = roundEven(Math.min(moment(effect.range.end), clock.length) * fps)
+  const range = effectRange(effect.range, clock.seen, clock, clock.rate)
+  const moment = (time: number) => (time - clock.start) * clock.length / (clock.end - clock.start)
+  const start = roundEven(moment(range.start) * fps)
+  const end = roundEven(moment(range.end) * fps)
   const count = Math.max(1, end - start)
   const [insetX, insetY] = [width * strength, height * strength]
   const swing = Math.min(insetX, insetY)
@@ -368,7 +349,7 @@ function apply(picture: Stream, effects: readonly Effect[], clock: Clock, sound:
       case 'text': picture = text(picture, effect, clock); break
       case 'shake': picture = shake(picture, effect, clock); break
       case 'fade-out': {
-        const length = floorToMillisecond(effect.length)
+        const length = Math.min(floorToMillisecond(effect.length), clock.length)
         const start = tidyNumber(clock.length - length)
         picture = fadeOut(picture, start, length)
         sound.push({ type: 'fade-out', start, length })
@@ -445,29 +426,32 @@ export function planClip(project: Project, clipId: Id): RenderPlan {
   if (!clip) throw new RangeError(`no clip ${clipId}`)
   if (!clip.parts.length) throw new RangeError(`${clip.name} has no cuts yet`)
   const recordings = clip.parts.map((part) => {
-    const media = project.media.find((one) => one.id === part.mediaId)
-    if (!media) throw new RangeError('the recording is missing')
-    return media
+    const file = project.media.find((one) => one.id === part.mediaId)
+    if (!file) throw new RangeError('the recording is missing')
+    return file
   })
   const soundChanges = clip.parts.map((): SoundChange[] => [])
+  const { media } = project
+  const cuts = exactCuts(clip, media)
   const pictures = clip.parts.map((part, i) => {
-    const clock = {
-      start: floorToMillisecond(part.start), end: floorToMillisecond(part.end), length: cutLength(part),
-    }
-    return apply(source(part, recordings[i]!), part.effects, clock, soundChanges[i]!)
+    const { start, end, length } = cuts[i]!
+    const picture = source({ start, end }, recordings[i]!)
+    const clock = { start, end, length, seen: part, rate: picture.rate }
+    return apply(picture, part.effects, clock, soundChanges[i]!)
   })
   const fps = recordings[0]!.fps!
   const rate = fps[0] / fps[1]
-  const counts = frameCounts(clip.parts.map(partLength), rate)
+  const counts = frameCounts(cuts.map((one) => one.watched), rate)
   const parts = clip.parts.map((part, i): SoundPart => ({
     mediaId: recordings[i]!.hasAudio ? part.mediaId : null,
-    start: floorToMillisecond(part.start), length: cutLength(part), changes: soundChanges[i]!,
+    start: cuts[i]!.start, length: cuts[i]!.length, changes: soundChanges[i]!,
     duration: counts[i]! / rate,
   }))
-  const length = joinedLengthOf(clip)
+  const length = joinedLengthOf(clip, media)
+  const whole = { start: 0, end: length }
   const changes: SoundChange[] = []
   const picture = apply(
-    join(pictures, counts), clip.finish, { start: 0, end: length, length }, changes)
+    join(pictures, counts), clip.finish, { ...whole, length, seen: whole, rate: fps }, changes)
   const anySound = parts.some((part) => hasSound(part.mediaId !== null, part.changes))
   return {
     width: picture.width, height: picture.height, fps: [fps[0], fps[1]], frameCount: picture.count,

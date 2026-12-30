@@ -5,7 +5,7 @@ import { roundEven } from '../../src/model/time.ts'
 import {
   captionFits, CaptionProblem, coveredMargins, layoutCaption, type Measure, revealed,
 } from '../../src/render/caption.ts'
-import { generateScript, ScriptProblem } from '../../src/script/generate.ts'
+import { generateScript } from '../../src/script/generate.ts'
 import { goal, match, part, projectWith, text } from './samples.ts'
 
 type TextEffect = Extract<Effect, { type: 'text' }>
@@ -99,7 +99,7 @@ describe('a caption too long for the frame stops the script', () => {
   const vertical: Effect = { id: 'v', type: 'vertical', fit: 'center' }
 
   test('in a cut and in the finish, at the size the picture has there', () => {
-    const refusal = new ScriptProblem('the caption is too long to fit in the frame')
+    const refusal = 'the caption is too long to fit in the frame'
     expect(script(clip([text('t', long)]))).toThrow(refusal)
     expect(script(clip([], [text('t', long)]))).toThrow(refusal)
     expect(script(clip([vertical, text('t', long)]))).not.toThrow()

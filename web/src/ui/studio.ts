@@ -1,21 +1,24 @@
 /** What is open and what a person can do with it. Screens only show this and call it. */
 import { batch, computed, effect, signal } from '@preact/signals'
 import {
-  addClip, addMedia, addPart, EditError, movePart, removeClip, removePart, renameClip,
+  addClip, addMedia, addPart, EditError, forgetUnused, movePart, removeClip, removePart, renameClip,
   renameProject, retimePart, updateMedia,
 } from '../model/edit.ts'
 import { History } from '../model/history.ts'
 import {
   type Clip, type Id, type Media, newClip, newId, newPart, newProject, type Project, ProjectError,
 } from '../model/project.ts'
-import { lengthsThrough, partLength } from '../model/time.ts'
+import { joinedTime, partLength } from '../model/time.ts'
 import {
   createProject, deleteProject, type Hold, holdProject, keepStorage, listProjects, loadFile, loadProject,
   type ProjectSummary, rawProject, saveFile, saveProject,
 } from '../store/db.ts'
 import { saveProblem, Saver, type SaveState } from '../store/saver.ts'
 import { canRead, choose, type Chosen, download, isZip, reopen } from './files.ts'
+import { findMissing, missing, unstored, unstoredIn } from './kept.ts'
+import { textNews } from './news.ts'
 import * as player from './player.ts'
+import { refusal } from './reasons.ts'
 import { count, seconds, shortTime } from './words.ts'
 
 export type Screen =
@@ -50,7 +53,9 @@ export const storageProblem = signal<string | null>(null)
 export const readOnly = signal(false)
 export const saved = signal<SaveState>({ kind: 'saved' })
 export const clipId = signal<Id>('')
+/** A cut, or the whole clip. */
 export const selected = signal<Id | null>(null)
+export const WHOLE = 'finish'
 /** Where a cut starts, between I and O. */
 export const mark = signal<number | null>(null)
 /** Goes up whenever a person picks a cut, also the one that is chosen already. */
@@ -63,6 +68,11 @@ export const recording = computed<Media | null>(() =>
   project.value?.media.find((one) => one.kind === 'recording') ?? null)
 export const selectedIndex = computed(() =>
   clip.value?.parts.findIndex((one) => one.id === selected.value) ?? -1)
+/** Without cuts there is no whole clip to change. */
+export const wholeChosen = computed(() =>
+  selected.value === WHOLE && (clip.value?.parts.length ?? 0) > 0)
+/** False if what was chosen is gone. */
+const somethingChosen = () => selectedIndex.value >= 0 || wholeChosen.value
 export const cutCount = computed(() =>
   project.value?.clips.reduce((sum, one) => sum + one.parts.length, 0) ?? 0)
 
@@ -99,27 +109,47 @@ function show(next: Project): void {
   steps.value = { undo: history.canUndo, redo: history.canRedo }
 }
 
-function lookOnly(): boolean {
-  if (readOnly.value)
-    say("This project is open in another tab, so it can't be changed here.", { bad: true })
+const LOOK_ONLY = "This project is open in another tab, so it can't be changed here."
+export function lookOnly(): boolean {
+  if (readOnly.value) say(LOOK_ONLY, { bad: true })
   return readOnly.value
 }
 
-/** Applies a change, or says why it can't be made. */
-function edit(change: (from: Project) => Project, field?: string): boolean {
-  if (!project.value || dragging || lookOnly()) return false
+type Change = (from: Project) => Project
+
+/** Applies a change, or gives the reason why it can't be made. */
+export function change(make: Change, field?: string): string | null {
+  if (readOnly.value) return LOOK_ONLY
+  if (!project.value || dragging) return 'Nothing can be changed right now.'
   try {
-    const next = change(history.present)
-    if (next === history.present) return true
+    const next = forgetUnused(history.present, make(history.present))
+    if (next === history.present) return null
     remember()
     history.push(next, field)
     show(next)
     saver.change(next)
-    return true
-  } catch (error) {
-    say(explain(error), { bad: true })
-    return false
-  }
+    return null
+  } catch (error) { return explain(error) }
+}
+
+/** Applies a change, or says why it can't be made. */
+export function edit(make: Change, field?: string): boolean {
+  const problem = change(make, field)
+  if (problem) say(problem, { bad: true })
+  return !problem
+}
+
+/** The effects of every clip and cut, by its id. */
+const effectLists = ({ clips }: Project) => new Map(clips.flatMap(({ id, finish, parts }) =>
+  [[id, finish] as const, ...parts.map((one) => [one.id, one.effects] as const)]))
+
+/** True if undoing or redoing changed the effects of a cut or clip that is still there. */
+function changedEffects(before: Project, after: Project): boolean {
+  const old = effectLists(before)
+  return [...effectLists(after)].some(([id, effects]) => {
+    const was = old.get(id)
+    return was && (was.length !== effects.length || effects.some((one, i) => one !== was[i]))
+  })
 }
 
 function travel(back: boolean): void {
@@ -127,7 +157,9 @@ function travel(back: boolean): void {
   if (back ? !history.canUndo : !history.canRedo) return say(`Nothing to ${back ? 'undo' : 'redo'}.`)
   batch(() => {
     if (!choices.has(history.present)) remember()
+    const before = history.present
     const next = back ? history.undo() : history.redo()
+    if (changedEffects(before, next)) leaveCut()
     const choice = choices.get(next)
     if (choice) {
       clipId.value = choice.clip
@@ -136,7 +168,7 @@ function travel(back: boolean): void {
     show(next)
     // Something that exists is always chosen, if there is anything.
     clipId.value = clip.value!.id
-    if (selectedIndex.value < 0) selected.value = clip.value!.parts.at(-1)?.id ?? null
+    if (!somethingChosen()) selected.value = clip.value!.parts.at(-1)?.id ?? null
     saver.change(next)
     say(back ? 'Undone.' : 'Redone.')
   })
@@ -178,8 +210,24 @@ export function dragEdge(partId: Id, edge: 'start' | 'end') {
 
 // Cuts
 
+/**
+ * Whether the last thing that people did was to choose or mark a cut. After work in the right
+ * panel, Delete without anything in focus must not remove the cut.
+ */
+let aboutCut = true
+export const leaveCut = () => { aboutCut = false }
+export const isAboutCut = () => aboutCut
+
+/** Says what was changed, and what that did to texts with times. */
+export function sayChanged(what: string, before: Project, partId?: Id): void {
+  say(what + textNews(before, history.present, clip.value!.id, partId), { undo: true })
+}
+
+/** The project's files: how long a cut is depends on its recording's frames. */
+const allFiles = () => project.value!.media
+
 /** Says so if the picture is not at the moment that the clock shows. */
-function behind(): boolean {
+export function behind(): boolean {
   if (player.behind()) say('The picture is still loading. Wait for it, then try again.', { bad: true })
   return player.behind()
 }
@@ -205,7 +253,8 @@ export function endCut(): void {
     if (!edit((from) => addPart(from, clip.value!.id, part))) return
     mark.value = null
     selected.value = part.id
-    say(`Cut ${clip.value!.parts.length} added, ${seconds(partLength(part))}.`, { undo: true })
+    aboutCut = true
+    say(`Cut ${clip.value!.parts.length} added, ${seconds(partLength(part, allFiles()))}.`, { undo: true })
   })
 }
 
@@ -213,6 +262,7 @@ export function pick(partId: Id): void {
   const part = clip.value?.parts.find((one) => one.id === partId)
   if (!part) return
   quiet()
+  aboutCut = true
   batch(() => {
     selected.value = part.id
     picks.value++
@@ -221,20 +271,29 @@ export function pick(partId: Id): void {
   player.seekToCut(part.start)
 }
 
+export function pickWhole(): void {
+  quiet()
+  selected.value = WHOLE
+}
+
+/** The whole clip comes after the last cut. */
 export function pickNext(by: number): void {
   const parts = clip.value?.parts ?? []
-  const at = selectedIndex.value < 0 ? 0 : selectedIndex.value + by
-  const next = parts[Math.min(Math.max(at, 0), parts.length - 1)]
-  if (next) pick(next.id)
-  else say('No cuts yet. Press I where the first one starts.')
+  if (!parts.length) return say('No cuts yet. Press I where the first one starts.')
+  const from = wholeChosen.value ? parts.length : selectedIndex.value
+  const to = parts[Math.max(from + by, 0)]
+  if (to) pick(to.id)
+  else pickWhole()
 }
 
 export function moveCut(partId: Id | null, to: number): void {
-  if (!partId || to < 0 || to >= (clip.value?.parts.length ?? 0)) return
+  if (!partId || partId === WHOLE || to < 0 || to >= (clip.value?.parts.length ?? 0)) return
+  const before = history.present
   batch(() => {
     if (!edit((from) => movePart(from, clip.value!.id, partId, to))) return
     selected.value = partId
-    say(`Now cut ${to + 1} of ${clip.value!.parts.length}.`, { undo: true })
+    aboutCut = true
+    sayChanged(`Now cut ${to + 1} of ${clip.value!.parts.length}.`, before)
   })
 }
 
@@ -242,11 +301,13 @@ export function removeCut(): void {
   const at = selectedIndex.value
   const id = selected.value
   if (at < 0 || !id) return say('Choose a cut first.', { bad: true })
+  const before = history.present
   batch(() => {
     if (!edit((from) => removePart(from, clip.value!.id, id))) return
     const { parts } = clip.value!
     selected.value = (parts[at] ?? parts.at(-1))?.id ?? null
-    say(`Cut ${at + 1} removed.`, { undo: true })
+    aboutCut = true
+    sayChanged(`Cut ${at + 1} removed.`, before)
   })
 }
 
@@ -267,7 +328,7 @@ function textMoved(before: Project, after: Project, partId: Id): boolean {
 function sayRetimed(before: Project, partId: Id, what: string): void {
   const moved = textMoved(before, history.present, partId) ? ` ${TEXT_MOVED}` : ''
   const at = clip.value!.parts.findIndex((one) => one.id === partId)
-  say(`Cut ${at + 1} ${what}.${moved}`, { undo: true })
+  sayChanged(`Cut ${at + 1} ${what}.${moved}`, before)
 }
 
 /** Moves an edge of a cut, the chosen one unless told. `where` says to where, for the message. */
@@ -279,7 +340,7 @@ export function retime(edge: 'start' | 'end', to: number, where: string, id = se
   if (!edit((from) => retimePart(from, clip.value!.id, id, { [edge]: to }))) return
   const now = find()!
   sayRetimed(before, id, `now ${edge}s ${where}${now === was ? ''
-    : `: ${seconds(partLength(was))} became ${seconds(partLength(now))}`}`)
+    : `: ${seconds(partLength(was, allFiles()))} became ${seconds(partLength(now, allFiles()))}`}`)
 }
 
 export function retimeHere(edge: 'start' | 'end'): void {
@@ -288,19 +349,24 @@ export function retimeHere(edge: 'start' | 'end'): void {
 }
 
 /**
- * Where a moment of the recording is in the finished clip. The chosen cut comes first, and its
- * exact end counts, because that is where O leaves the playhead.
+ * The cut that a moment of the recording is in, or -1. The chosen cut comes first, and its exact
+ * end counts, because that is where O leaves the playhead.
  */
-export function inClip(at: number): number | null {
+export function cutAt(at: number): number {
   const parts = clip.value?.parts ?? []
   const chosen = parts[selectedIndex.value]
-  const index = chosen && at >= chosen.start - 1e-6 && at <= chosen.end + 1e-6
-    ? selectedIndex.value
+  return chosen && at >= chosen.start - 1e-6 && at <= chosen.end + 1e-6 ? selectedIndex.value
     : parts.findIndex((one) => at >= one.start - 1e-6 && at < one.end - 1e-6)
-  const part = parts[index]
-  if (!part) return null
-  return parts.slice(0, index).reduce((sum, one) => sum + partLength(one), 0)
-    + lengthsThrough(at - part.start, part.effects).at(-1)!
+}
+
+/** Where a moment of a cut is in the finished clip. */
+export function finishedTime(index: number, at: number): number {
+  return joinedTime(clip.value!, allFiles(), index, at)
+}
+
+export function inClip(at: number): number | null {
+  const index = cutAt(at)
+  return index < 0 ? null : finishedTime(index, at)
 }
 
 // Clips
@@ -309,6 +375,7 @@ export function chooseClip(id: Id): void {
   batch(() => {
     clipId.value = id
     mark.value = null
+    aboutCut = true
     selected.value = clip.value?.parts[0]?.id ?? null
     quiet()
   })
@@ -349,16 +416,19 @@ let exported: Project | null = null
 export function wasExported(version: Project): void { exported = version }
 export const isExported = () => project.value !== null && project.value === exported
 
-/** False if the last changes aren't kept anywhere: leaving would lose them. */
-async function mayLeave(): Promise<boolean> {
+/** What leaving would lose, because it isn't kept anywhere, or null. */
+async function wouldLose(): Promise<string | null> {
   await saver.flush()
-  return !saver.unsaved || isExported()
+  if (isExported()) return null
+  const [file] = unstoredIn(project.value)
+  const what = saver.unsaved ? 'Your last changes are' : file && `${file.name} is`
+  return what ? `${what} not saved. Export the zip before you leave this project.` : null
 }
-const NOT_SAVED = 'Your last changes are not saved. Export the zip before you leave this project.'
 
 async function leave(): Promise<boolean> {
-  if (!await mayLeave()) {
-    say(NOT_SAVED, { bad: true })
+  const loss = await wouldLose()
+  if (loss) {
+    say(loss, { bad: true })
     return false
   }
   saver.forget()
@@ -467,9 +537,24 @@ export async function useAnyway(chosen: Chosen): Promise<void> {
   if (id) sayContinuing(id)
 }
 
+const whyNot = (error: unknown, { name }: File) =>
+  error instanceof player.CantPlay ? refusal(name, error.reason) : explain(error)
+
 export async function startNew(chosen: Chosen): Promise<void> {
   const { file, handle } = chosen
   const mine = ++attempt
+  // What is open stays until it is certain that this file can take its place.
+  if (project.value) {
+    say(`Opening ${file.name}…`)
+    try {
+      await player.check(file)
+    } catch (error) {
+      if (mine === attempt) say(whyNot(error, file), { bad: true })
+      return
+    }
+    if (mine !== attempt) return
+    quiet()
+  }
   if (!await leave() || mine !== attempt) return
   screen.value = { kind: 'opening', name: file.name, size: file.size }
   try {
@@ -523,6 +608,10 @@ function lastChoice(id: Id): { clip?: Id; part?: Id | null } | null {
 }
 
 function adopt(opened: Project): void {
+  aboutCut = true
+  missing.value = new Set()
+  findMissing(opened).then((found) => { if (project.value?.id === opened.id) missing.value = found })
+    .catch((error: unknown) => console.warn(error))
   batch(() => {
     if (!clipId.value) {
       const last = lastChoice(opened.id)
@@ -532,7 +621,7 @@ function adopt(opened: Project): void {
     history = new History(opened)
     show(opened)
     if (!opened.clips.some((one) => one.id === clipId.value)) clipId.value = opened.clips[0]!.id
-    if (selectedIndex.value < 0) selected.value = clip.value?.parts[0]?.id ?? null
+    if (!somethingChosen()) selected.value = clip.value?.parts[0]?.id ?? null
   })
 }
 
@@ -624,7 +713,17 @@ export async function useRecording(chosen: Chosen, sure = false): Promise<void> 
   if (!media) return
   const { file, handle } = chosen
   if (!sure && (file.name !== media.name || file.size !== media.size)) {
-    screen.value = { kind: 'different', media, chosen }
+    const mine = ++attempt
+    try {
+      const facts = await player.inspect(file)
+      if (mine === attempt) screen.value = { kind: 'different', media, chosen, facts }
+    } catch (error) {
+      if (mine !== attempt) return
+      // There is a way to make a copy that plays, and that screen has it.
+      if (error instanceof player.CantPlay && error.reason === 'picture-format')
+        screen.value = { kind: 'cant-play', name: file.name, reason: error.reason }
+      else say(whyNot(error, file), { bad: true })
+    }
     return
   }
   const mine = ++attempt
@@ -716,7 +815,8 @@ export async function downloadDamaged(id: Id): Promise<void> {
 /** Stores an imported project and opens it. */
 export async function openImported(imported: Project, files: Map<Id, File>): Promise<void> {
   // Said before anything is stored, because the dialog covers the message line.
-  if (!await mayLeave()) throw new EditError(NOT_SAVED)
+  const loss = await wouldLose()
+  if (loss) throw new EditError(loss)
   await createProject(imported,
     [...files].map(([mediaId, file]) => ({ mediaId, projectId: imported.id, file })))
   keepStorage()
@@ -726,6 +826,8 @@ export async function openImported(imported: Project, files: Map<Id, File>): Pro
 /** A project's file, for the zip. */
 export async function fileFor(media: Media): Promise<Blob | undefined> {
   if (media.id === recording.value?.id && currentFile) return currentFile
+  const held = unstored.value.get(media.id)
+  if (held) return held
   const kept = await loadFile(media.id)
   if (kept?.file) return kept.file
   const access = kept?.handle && await reopen(kept.handle)

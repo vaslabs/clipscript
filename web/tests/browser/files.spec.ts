@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -61,6 +61,56 @@ test('another recording with the same name and size gets its own project, if tol
   await expect(cuts(page)).toHaveCount(2)
   await page.getByTestId('file').setInputFiles(other)
   await expect(cuts(page)).toHaveCount(1)
+})
+
+/** Files that people pick by mistake, and what is said about them. */
+function mistakes(): [path: string, reason: string][] {
+  const place = mkdtempSync(join(folder, 'mistakes-'))
+  const [sound, picture, text] = ['song.mp4', 'badge.mkv', 'notes.mp4'].map((name) => join(place, name))
+  run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac', sound!])
+  run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1',
+    '-f', 'image2', '-c:v', 'png', picture!])
+  writeFileSync(text!, '')
+  return [[sound!, "song.mp4 isn't a video."], [picture!, "badge.mkv isn't a video."],
+    [text!, 'notes.mp4 is empty.']]
+}
+
+test('a file that is not a video leaves the open project alone', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS)
+  await expectSaved(page)
+  const address = page.url()
+  for (const [path, reason] of mistakes()) {
+    await page.getByTestId('file').setInputFiles(path)
+    await expect(page.getByRole('status')).toContainText(reason)
+    await expect(cuts(page)).toHaveCount(2)
+    expect(page.url()).toBe(address)
+  }
+  // The project still works.
+  await press(page, SECOND, 'i', SECOND, 'o')
+  await expect(cuts(page)).toHaveCount(3)
+})
+
+test('a project that waits for its recording says that a file is not a video', async ({ page }) => {
+  await openRecording(page, recording)
+  await press(page, ...TWO_CUTS)
+  await expectSaved(page)
+  await page.reload()
+  await expect(page.getByText('Your 2 cuts are safe.')).toBeVisible()
+  const more: [string, string][] = ['png', 'wav'].map((ending) => {
+    const path = join(folder, `other.${ending}`)
+    run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', ending === 'png' ? 'color=red:s=64x64'
+      : 'sine=d=1', ...(ending === 'png' ? ['-frames:v', '1'] : []), path])
+    return [path, `other.${ending} isn't a video.`]
+  })
+  for (const [path, reason] of [...mistakes(), ...more]) {
+    await page.getByTestId('file').setInputFiles(path)
+    await expect(page.getByRole('status')).toContainText(reason)
+    await expect(same(page)).toHaveCount(0)
+    await expect(page.getByText('Your 2 cuts are safe.')).toBeVisible()
+  }
+  await page.getByTestId('file').setInputFiles(recording)
+  await expect(cuts(page)).toHaveCount(2)
 })
 
 test('a copy with another time of last change goes on without a question', async ({ page }) => {

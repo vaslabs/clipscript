@@ -1,14 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Part } from '../model/project.ts'
+import type { Clip, Effect, Part } from '../model/project.ts'
+import { shapeOf, stepOf } from '../model/steps.ts'
 import { clipLengthOf, firstFrameFrom, formatTime, partLength } from '../model/time.ts'
+import { troubleIn } from './panel.ts'
 import { Icon } from './icons.tsx'
 import { type Item, Menu } from './Menu.tsx'
 import { reader, shape } from './player.ts'
 import {
-  addNewClip, chooseClip, clip, dialog, moveCut, pick, project, readOnly, removeCut,
-  removeThisClip, selected,
+  addNewClip, chooseClip, clip, dialog, moveCut, pick, pickWhole, project, readOnly, removeCut,
+  removeThisClip, selected, wholeChosen,
 } from './studio.ts'
-import { count, seconds, shortTime } from './words.ts'
+import { count, lengthText, seconds, shortTime } from './words.ts'
+
+/** Keys act on the row with the ring around it, so it is chosen first if it wasn't. */
+function chooseFor(event: KeyboardEvent, choose: () => void): void {
+  if (event.key === 'Delete' || event.altKey && /^Arrow(Up|Down)$/.test(event.key)) choose()
+}
 
 const DRAG_TYPE = 'application/x-clipscript-cut'
 
@@ -30,16 +37,16 @@ export function CutList() {
   const { parts } = now
   // If a cut in the list has the focus, it goes along to the one that is chosen next, so that
   // the ring is always around the cut that Delete removes.
-  const list = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLElement>(null)
   const chosen = selected.value
   const focused = document.activeElement
-  const inList = focused?.closest('.cuts') ? focused : null
+  const inList = focused?.closest('.cuts, .whole') ? focused : null
   useLayoutEffect(() => {
     if (inList && !document.activeElement?.closest('.cut.sel'))
       list.current?.querySelector<HTMLElement>('.cut.sel .pick')?.focus()
   }, [chosen, parts])
   return (
-    <section class="left" aria-label="Cuts">
+    <section class="left" aria-label="Cuts" ref={list}>
       <div class="phead">
         <Menu className="btn quiet grow clipname" label={`Clip: ${now.name}. Switch clip`}
           items={clipItems}>
@@ -47,7 +54,7 @@ export function CutList() {
         </Menu>
         <span class="small dim">{count(parts.length, 'cut')}</span>
       </div>
-      <div class="scroll" ref={list}>
+      <div class="scroll">
         {parts.length ? (
           <ol class="cuts" aria-label="Cuts, in the order they play">
             {parts.map((part, i) => <Cut key={part.id} part={part} index={i} total={parts.length} />)}
@@ -55,12 +62,41 @@ export function CutList() {
         ) : <NoCuts />}
       </div>
       <div class="whole">
-        <div class="total">
-          <b class="grow">Whole clip</b>
-          <span class="num clipc" data-testid="length">{formatTime(clipLengthOf(now))}</span>
-        </div>
+        <Whole of={now} />
       </div>
     </section>
+  )
+}
+
+/** The effects in a few words. Vertical is left out: it is the clip's shape. */
+function inWords(effects: readonly Effect[]): string {
+  return effects.filter((one) => one.type !== 'vertical')
+    .map((one) => one.type === 'text' && one.words.trim() ? `“${one.words.trim()}”`
+      : stepOf(one.type).name.toLowerCase()).join(', ')
+}
+
+const NEEDS_CHANGE = '. A text needs a change'
+const Trouble = () => <span class="warn" title="A text here needs a change"><Icon name="warn" /></span>
+
+function Whole({ of }: { of: Clip }) {
+  const chosen = wholeChosen.value
+  const trouble = troubleIn(project.value!, of)
+  const length = lengthText(clipLengthOf(of, project.value!.media))
+  const has = [shapeOf(of).shape === 'vertical' && 'vertical', inWords(of.finish)]
+    .filter(Boolean).join(', ')
+  return (
+    <div class={`cut ${chosen ? 'sel' : ''}`}>
+      <button class="pick" aria-current={chosen} disabled={!of.parts.length} onClick={pickWhole}
+        tabIndex={chosen ? 0 : -1} onKeyDown={(event) => { if (!chosen) chooseFor(event, pickWhole) }}
+        aria-label={`Whole clip, ${length}${has && `, ${has}`}${trouble ? NEEDS_CHANGE : ''}`}>
+        <span>
+          <span class="row"><b class="grow">Whole clip</b>
+            <span class="num clipc" data-testid="length">{length}</span></span>
+          {of.parts.length > 0 && <span class="small dim ell line">
+            {trouble && <Trouble />}{has || 'shape, music, fade out'}</span>}
+        </span>
+      </button>
+    </div>
   )
 }
 
@@ -82,8 +118,10 @@ function Cut({ part, index, total }: { part: Part; index: number; total: number 
   const row = useRef<HTMLLIElement>(null)
   useEffect(() => { if (chosen) row.current?.scrollIntoView({ block: 'nearest' }) }, [chosen, index])
   const [from, to] = [formatTime(part.start), formatTime(part.end)]
-  const plays = seconds(partLength(part))
+  const plays = seconds(partLength(part, project.value!.media))
   const number = index + 1
+  const has = inWords(part.effects)
+  const trouble = troubleIn(project.value!, clip.value!, part.id)
   return (
     <li ref={row} class={`cut ${chosen ? 'sel' : ''} ${over ? 'over' : ''}`}
       draggable={!readOnly.value}
@@ -105,13 +143,17 @@ function Cut({ part, index, total }: { part: Part; index: number; total: number 
         moveCut(moved, index)
       }}>
       <button class="pick" aria-current={chosen} onClick={() => pick(part.id)}
-        onFocus={() => { if (selected.value !== part.id) pick(part.id) }}
-        aria-label={`Cut ${number}, ${from} to ${to}, plays for ${plays}`}>
+        tabIndex={chosen ? 0 : -1}
+        onKeyDown={(event) => { if (!chosen) chooseFor(event, () => pick(part.id)) }}
+        aria-label={`Cut ${number}, ${from} to ${to}, plays for ${plays}${has && `, ${has}`}${
+          trouble ? NEEDS_CHANGE : ''}`}>
         <span class="th"><Picture at={part.start} /><b class="num">{number}</b></span>
         <span class="grow">
           <span class="num times-of" title={`${from} – ${to}`}>
             {shortTime(part.start)} – {shortTime(part.end)}</span>
-          <span class="small dim ell line">{plays}</span>
+          <span class="small dim ell line">
+            {trouble && <Trouble />}
+            {plays}{has && ` · ${has}`}</span>
         </span>
       </button>
       {chosen && !readOnly.value && (

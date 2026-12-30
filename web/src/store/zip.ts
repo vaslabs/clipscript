@@ -9,6 +9,7 @@ import {
   type Clip, type Effect, type Id, type Media, newId, parseProject, type Project, sameNameKey,
 } from '../model/project.ts'
 import { generateScript, ScriptProblem } from '../script/generate.ts'
+import { whyNoScript } from '../script/why.ts'
 
 /** Why a zip can't be written or read. The message is for people. */
 export class ZipError extends Error {
@@ -137,7 +138,7 @@ async function contents(project: Project, getFile: (media: Media) => Promise<Blo
       return true
     } catch (error) {
       if (!(error instanceof ScriptProblem)) throw error
-      skipped.push({ clip: clip.name, reason: error.message })
+      skipped.push({ clip: clip.name, reason: whyNoScript(clip, error) })
       return false
     }
   })

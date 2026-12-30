@@ -105,8 +105,11 @@ Rules: at most 100 parts per clip; `end > start`; ranges stay inside the part (o
 ## 6. Language rules the generator must follow
 
 - **Two clocks.** Inside a part, times are the recording's, even after `slow`. After `join`, times start at 00:00 and count as watched. **Always write `join`, even for one part** (checked: this is valid), so `finish` always uses the joined clock.
-- **Time text** is `MM:SS` with up to 3 decimals and no trailing zeros. Minutes may pass 59 (`65:03` is valid). Seconds below 10 are padded: `01:02.5`.
+- **Time text** is `MM:SS` with up to 3 decimals (6 at the exact end of a cut) and no trailing zeros. Minutes may pass 59 (`65:03` is valid). Seconds below 10 are padded: `01:02.5`.
 - **Round times down to the millisecond** (`Math.floor(seconds * 1000 + 1e-6) / 1000`). Python takes the first frame at or after a time, so rounding up could move a cut or caption by one frame.
+- **The end of a cut is exact:** start (rounded down as above) + frames / fps, with up to 6 decimals, where the frames are those that start and end select. In milliseconds, lengths add up wrong and a dozen cuts lose or gain a frame. It is the number of frames that is exact: a typed start between two frames holds the first frame and drops the last, as the command line does. Effects that last to the end of a cut or clip end there too. The project and the interface keep milliseconds.
+- **No ties:** if all cuts so far end within 0.02 frames of a half frame of the clip, that cut is made a little shorter. ffmpeg measures some frame rates a millionth off, which would otherwise decide. Slow motion has such ties inside it too, in .mkv files and in .mp4 files with a fine clock (90000): there the plan may show a frame up to two frames early or late, in at most 5% of frames as measured, but never a different number of frames.
+- **Single frames:** a cut that gets only one frame at the clip's rate, with another cut after it, is refused. One alone often survives, but several lose frames, and one that is slowed may never end.
 - **Strings:** escape `\` and `"` only. Real newlines aren't allowed, so turn them into spaces.
 - **Numbers:** plain decimals, no exponents. Fade lengths have an `s`: `0.5s`.
 - **Names:** recordings are `rec-1`, `rec-2` by first use. Don't derive names from file names.
@@ -136,6 +139,7 @@ Expected output, to be used as the first golden test:
 
 - **Output shape and rate** come from the first part, as in `advanced/video.py: join`. Other parts are fitted with black bars. `vertical` makes it 1080×1920.
 - **Frames per part** (`pipeline/join.py`): with lengths added up as watched, each part gets `max(1, round(total * fps) - framesSoFar)`. Python rounds halves to even; copy that.
+- **Lengths are exact** (`exactCuts` in `model/time.ts`): the script, the plan and the joined clock all use it.
 - **Slow:** output frame `n` of a part shows the source at `start + n / fps * factor`. Pitch is kept.
 - **Captions:** port `pipeline/render.py` (`layout`, balanced wrapping, sizes, margins, outline) and `pipeline/animate.py` (`state`) line for line. Pillow's `stroke_width` is per side, so canvas `lineWidth` is twice that, with round joins. Use the repo's `assets/fonts/Montserrat-Bold.otf`. Wait for the font before measuring. On phone-shaped video the margins are 14% top and 20% bottom (`margins_y`).
 - **Missing characters** (emoji, Greek) are refused with the same message as Python. Check against the font's real character table: canvas silently substitutes another font.
