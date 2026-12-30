@@ -1,7 +1,6 @@
 import {
-  cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
-  lengthAfter, lengthsThrough, partLength, type Rate,
-  tidyNumber,
+  clockOf, cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
+  lengthsThrough, type Pace, pacesThrough, partLength, type Rate, tidyNumber, timeAt, watchedAt,
 } from './time.ts'
 
 export type Id = string
@@ -42,7 +41,7 @@ export type Animation = 'pop' | 'fade-in' | 'slide-up' | 'slide-down' | 'slide-l
 export type TextSize = 'small' | 'default' | 'big'
 export type DenoiseMode = 'gentle' | 'strong' | 'voice'
 export type Effect = { id: Id } & (
-  | { type: 'slow'; factor: number }
+  | { type: 'slow'; factor: number; range?: Range }
   | { type: 'zoom'; amount: number; position: Position; range?: Range }
   | { type: 'vertical'; fit: 'blur' | Position }
   | { type: 'text'; words: string; range?: Range; position: Position
@@ -114,8 +113,10 @@ export type EffectContext = {
   at?: number
   /** The file for music or a logo. */
   mediaId?: Id
-  /** The effects that apply there: slow motion makes text cover less of the recording. */
+  /** The effects that are there. */
   effects?: readonly Effect[]
+  /** After all slow motion, which makes text cover less of the recording. */
+  pace?: Pace
   /** How long the place is, if that is not exactly the time between start and end. */
   length?: number
 }
@@ -140,22 +141,27 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
     if (!context.mediaId) throw new EditError(missing)
     return context.mediaId
   }
-  const slowdown = lengthAfter(1, context.effects ?? [])
+  /** From this moment to the end, or to the next one of its kind. */
+  const fromNow = (): { range?: Range } => {
+    const later = (context.effects ?? []).flatMap((one) => one.type === type && 'range' in one
+      && one.range && at !== undefined && one.range.start > at ? [one.range.start] : [])
+    const end = Math.min(span.end, ...later)
+    return at === undefined || at <= span.start && end === span.end ? {}
+      : { range: lasting(at, end - at) }
+  }
+  /** How much of the clock text covers. */
+  const textSeconds = (from: number) => {
+    const pace = context.pace
+      ?? pacesThrough(clockOf(span, context.length ?? span.end - span.start), context.effects ?? []).at(-1)!
+    return timeAt(pace, watchedAt(pace, from) + TEXT_SECONDS) - from
+  }
   switch (type) {
-    case 'slow': return { id, type, factor: 0.5 }
-    case 'zoom': {
-      // From this moment to the end, or to the next zoom.
-      const later = (context.effects ?? []).flatMap((one) =>
-        one.type === 'zoom' && one.range && at !== undefined && one.range.start > at ? [one.range.start] : [])
-      const end = Math.min(span.end, ...later)
-      const whole = at === undefined || at <= span.start && end === span.end
-      return { id, type, amount: 2, position: 'center',
-        ...(whole ? {} : { range: lasting(at, end - at) }) }
-    }
+    case 'slow': return { id, type, factor: 0.5, ...fromNow() }
+    case 'zoom': return { id, type, amount: 2, position: 'center', ...fromNow() }
     case 'vertical': return { id, type, fit: 'center' }
     case 'text': return {
       id, type, words: '',
-      ...(at === undefined ? {} : { range: lasting(at, TEXT_SECONDS / slowdown) }),
+      ...(at === undefined ? {} : { range: lasting(at, textSeconds(at)) }),
       position: 'bottom', animation: 'pop', size: 'default', color: '#ffffff',
     }
     case 'music': return { id, type, mediaId: file('Choose a music file first.'), volume: 0.5 }
@@ -282,7 +288,9 @@ function rangeProblem(range: Range, span: Range | null): string | null {
 export function effectProblem(effect: Effect, media: readonly Media[], span: Range | null,
   length: number | null): string | null {
   switch (effect.type) {
-    case 'slow': return between(effect.factor, 0.1, 0.99, 'Slow motion')
+    case 'slow':
+      return effect.range && rangeProblem(effect.range, span)
+        || between(effect.factor, 0.1, 0.99, 'Slow motion')
     case 'zoom':
       return effect.range && rangeProblem(effect.range, span) || between(effect.amount, 1, 10, 'Zoom')
     case 'text':
@@ -342,18 +350,18 @@ function fitRange(range: Range, span: Range): Range {
 export function fitEffects(effects: Effect[], span: Range | null, length: number): Effect[] {
   if (effects.length > MAX_EFFECTS) throw new EditError(TOO_MANY_EFFECTS)
   if (!span) return effects
-  const lengths = lengthsThrough(length, effects)
   const whole = { start: span.start, end: floorToMillisecond(span.end) }
-  return effects.map((effect, i) => {
-    if ('range' in effect && effect.range) {
-      const range = fitRange(effect.range, whole)
-      return range === effect.range ? effect : { ...effect, range }
-    }
-    if (effect.type === 'fade-out') {
-      const longest = floorToMillisecond(lengths[i]!)
-      return effect.length > longest ? { ...effect, length: longest } : effect
-    }
-    return effect
+  // Times first, as those of slow motion decide how long a fade can be.
+  const fitted = effects.map((effect) => {
+    if (!('range' in effect && effect.range)) return effect
+    const range = fitRange(effect.range, whole)
+    return range === effect.range ? effect : { ...effect, range }
+  })
+  const lengths = lengthsThrough(clockOf(span, length), fitted)
+  return fitted.map((effect, i) => {
+    if (effect.type !== 'fade-out') return effect
+    const longest = floorToMillisecond(lengths[i]!)
+    return effect.length > longest ? { ...effect, length: longest } : effect
   })
 }
 
@@ -438,7 +446,10 @@ function readEffect(value: unknown, read: Reader): Effect {
   const id = read.id(from)
   const type = from.type as EffectType
   switch (type) {
-    case 'slow': return { id, type, factor: read.number(from, 'factor') }
+    case 'slow': return {
+      id, type, factor: read.number(from, 'factor'),
+      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+    }
     case 'zoom': return {
       id, type, amount: read.number(from, 'amount'),
       position: read.choice(from, 'position', POSITIONS),
@@ -486,7 +497,7 @@ function readEffects(value: unknown, where: string): Effect[] {
 function checkEffects(effects: Effect[], media: Media[], exact: Place, rough: Place,
   where: string): Effect[] {
   const span = rough.span && { ...rough.span, end: Math.max(rough.span.end, exact.span!.end) }
-  const lengths = span && lengthsThrough(Math.max(exact.length, rough.length), effects)
+  const lengths = span && lengthsThrough(clockOf(span, Math.max(exact.length, rough.length)), effects)
   effects.forEach((effect, i) => {
     const problem = effectProblem(effect, media, span, lengths && lengths[i]!)
     if (problem) new Reader(`${where}, effect ${i + 1}`).fail(problem)

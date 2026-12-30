@@ -1,7 +1,7 @@
 /** Which frame of the finished clip shows a moment of the recording, and the other way round. */
 import type { Place } from '../model/edit.ts'
 import type { Clip, Effect, Id, Media } from '../model/project.ts'
-import { floorToMillisecond, joinedLengthOf, lengthAfter } from '../model/time.ts'
+import { finishPace, floorToMillisecond, joinedLengthOf, watchedAt } from '../model/time.ts'
 import type { RenderPlan } from '../render/plan.ts'
 
 /** A moment of a cut: which one, counted from 0, and the time in its recording. */
@@ -82,7 +82,8 @@ export function framesOf(plan: RenderPlan, clip: Clip, media: readonly Media[], 
     return seen(plan, effect, frameIn(plan, index, range.start), Math.max(first,
       range.end >= clip.parts[index]!.end ? last : frameIn(plan, index, range.end) - 1))
   if (range) {
-    const frame = (at: number) => Math.ceil(lengthAfter(at, clip.finish) * rateOf(plan) - 1e-3)
+    const pace = finishPace(clip, media)
+    const frame = (at: number) => Math.ceil(watchedAt(pace, at) * rateOf(plan) - 1e-3)
     const end = range.end >= joinedLengthOf(clip, media) - 1e-3 ? last : frame(range.end) - 1
     return seen(plan, effect, Math.min(last, frame(range.start)), Math.min(last, end))
   }

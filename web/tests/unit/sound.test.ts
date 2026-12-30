@@ -208,3 +208,14 @@ test('a file that fails once can be read again', async () => {
   await expect(clip.read(0, 1)).rejects.toThrow('gone')
   expect(measureTone((await clip.read(0, 1)).left, 440).level).toBeCloseTo(0.5, 3)
 })
+
+test('slow motion for a part leaves the sound before and after it as it is', async () => {
+  const files = { rec: [(t: number) => 0.5 * Math.sin(2 * Math.PI * (t < 1 ? 300 : t < 2 ? 500 : 700) * t), 3] as [Made, number] }
+  const partly: SoundChange = { type: 'slow', factor: 0.5, length: 4, part: { start: 1, end: 2 } }
+  const { left } = await prepareSound(planned([from(3, [partly], { duration: 4 })]), reader(files)).read(0, 4)
+  expect(left.length).toBe(4 * RATE)
+  for (const [at, pitch] of [[0.4, 300], [1.4, 500], [2.4, 500], [3.4, 700]] as const) {
+    const { level, rest } = measureTone(left.subarray(at * RATE, at * RATE + 4800), pitch)
+    expect(level, `at ${at}`).toBeGreaterThan(5 * rest)
+  }
+})

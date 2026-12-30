@@ -6,7 +6,7 @@
  * gets exactly the samples that end up in the finished video. Times inside are whole samples.
  */
 import { CantUse } from '../media/source.ts'
-import type { Id } from '../model/project.ts'
+import type { Id, Range } from '../model/project.ts'
 import type { RenderPlan, SoundChange, SoundPart } from './plan.ts'
 
 export const SAMPLE_RATE = 48_000
@@ -364,6 +364,17 @@ function joined(tracks: (Track | null)[], starts: number[], length: number): Tra
   }
 }
 
+/** Slow motion for a part: what is before and after it stays as it is. */
+function partSlowed(track: Track, factor: number, length: number, part: Range): Track {
+  const [from, to] = [samples(part.start), samples(part.end)]
+  const piece = (start: number, end: number): Track => ({
+    length: end - start, read: (first, last) => stretch(track, start + first, start + last),
+  })
+  const lasting = (part.end - part.start) / factor
+  return joined([piece(0, from), slowed(piece(from, to), factor, lasting),
+    piece(to, Math.max(to, track.length))], [0, from, samples(part.start + lasting)], samples(length))
+}
+
 /** Works out the sound of a clip. Nothing is read until it is asked for. */
 export function prepareSound(plan: Pick<RenderPlan, 'duration' | 'sound'>, read: SoundReader,
   pieces = new Pieces()): ClipSound {
@@ -379,7 +390,11 @@ export function prepareSound(plan: Pick<RenderPlan, 'duration' | 'sound'>, read:
           track = track ? limited(added(track, music), MIX_LIMIT) : music
           break
         }
-        case 'slow': track &&= slowed(track, change.factor, change.length); break
+        case 'slow': {
+          const { factor, length, part } = change
+          track &&= part ? partSlowed(track, factor, length, part) : slowed(track, factor, length)
+          break
+        }
         case 'volume': {
           const { amount } = change
           track &&= louder(track, () => amount)

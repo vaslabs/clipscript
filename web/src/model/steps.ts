@@ -92,7 +92,8 @@ export const STEPS: readonly Step[] = [
   step<'slow'>({
     type: 'slow', name: 'Slow', about: 'Slow motion, sound included.',
     cut: 'shown', once: true, inBrowser: true,
-    fields: [{ kind: 'number', key: 'factor', label: 'Speed', min: 0.1, max: 0.99, step: 0.01, as: 'times' }],
+    fields: [{ kind: 'number', key: 'factor', label: 'Speed', min: 0.1, max: 0.99, step: 0.01, as: 'times' },
+      { kind: 'range', key: 'range', label: 'When', optional: true }],
     summary: ({ factor }) => factor === 0.5 ? 'half speed' : `${times(factor)} speed`,
     note: ({ factor }) => factor < 0.3
       ? 'Very slow parts look choppy, because frames are repeated.' : undefined,

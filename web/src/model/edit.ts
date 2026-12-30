@@ -12,7 +12,9 @@ import {
   type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
 import { inBestOrder } from './steps.ts'
-import { cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough } from './time.ts'
+import {
+  clockOf, cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough, pacesThrough, slowedPace,
+} from './time.ts'
 
 export { EditError }
 
@@ -205,8 +207,13 @@ function effectsAt(project: Project, place: Place) {
 export function effectContext(project: Project, place: Place,
   more: { at?: number; mediaId?: Id } = {}): EffectContext {
   const { span, effects, length } = effectsAt(project, place)
+  const context = { span: span ?? { start: 0, end: 0 }, effects, length, ...more }
+  if (!span) return context
   const later = place.partId === undefined ? [] : need(project.clips, place.clipId, 'clip').finish
-  return { span: span ?? { start: 0, end: 0 }, effects: [...effects, ...later], length, ...more }
+  let pace = pacesThrough(clockOf(span, length), effects).at(-1)!
+  // Times in the finish are on another clock.
+  for (const one of later) if (one.type === 'slow' && !one.range) pace = slowedPace(pace, one.factor)
+  return { ...context, pace }
 }
 
 function tidyEffect(effect: Effect): Effect {
@@ -222,7 +229,7 @@ function checkEffect(project: Project, effects: Effect[], id: Id, span: Range | 
   length: number): void {
   const index = effects.findIndex((one) => one.id === id)
   checked(effectProblem(effects[index]!, project.media, span,
-    span && lengthsThrough(length, effects)[index]!))
+    span && lengthsThrough(clockOf(span, length), effects)[index]!))
 }
 
 function sorted(value: object): string {
@@ -250,7 +257,8 @@ export function changeEffect(project: Project, place: Place, effectId: Id,
   const { effects, span, length, put } = effectsAt(project, place)
   const old = need(effects, effectId, 'effect')
   const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
-  if ((effect.type === 'text' || effect.type === 'zoom') && effect.range === undefined) delete effect.range
+  if ((effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow')
+    && effect.range === undefined) delete effect.range
   if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
   const tidy = tidyEffect(effect)
   if (sameValues(tidy, old)) return project

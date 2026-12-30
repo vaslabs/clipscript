@@ -36,6 +36,8 @@ afterAll(() => folder.remove())
 const cut = (mediaId: string, start: number, end: number, effects: Effect[] = []): Part =>
   ({ ...part(`${mediaId}${start}`, start, end, effects), mediaId })
 const slow = (factor: number, id = 's'): Effect => ({ id, type: 'slow', factor })
+const partSlow = (factor: number, start: number, end: number, id = 'p'): Effect =>
+  ({ id, type: 'slow', factor, range: { start, end } })
 
 function write(name: string, project: Project): string {
   const path = join(folder.path, `${name}.clj`)
@@ -95,6 +97,14 @@ test('the same frames of the recording are shown, in the same number', async () 
     ['odd-start', [cut('sixty', 4.227, 4.7, [slow(0.3)]), cut('stored', 4.227, 4.7, [slow(0.3)])]],
     ['slow-slow', [cut('sixty', 1, 1.7, [slow(0.5), slow(0.7, 'b')]),
       cut('stored', 2.013, 2.7, [slow(0.7), slow(0.9, 'b')])]],
+    ['part-slow', [cut('sixty', 1, 2, [partSlow(0.5, 1.3, 1.6)]), cut('sixty', 3, 3.3)]],
+    ['part-slow-start', [cut('sixty', 1.007, 2, [partSlow(0.35, 1.007, 1.4)]), cut('stored', 3, 3.3)]],
+    ['part-slow-end', [cut('stored', 1.013, 2, [partSlow(0.7, 1.411, 2)]), cut('sixty', 3, 3.3)]],
+    ['part-slow-twice', [cut('sixty', 1, 2, [partSlow(0.5, 1.1, 1.3), partSlow(0.25, 1.603, 1.8, 'q')])]],
+    ['part-slow-overlap', [cut('stored', 1, 2, [partSlow(0.5, 1.1, 1.5), partSlow(0.6, 1.307, 1.8, 'q')])]],
+    ['part-slow-more', [cut('sixty', 1, 2, [partSlow(0.8, 1.2, 1.7), slow(0.7)])]],
+    ['part-slow-ntsc', [cut('ntsc', 1.001, 2.2, [partSlow(0.3, 1.333, 1.9)]), cut('sixty', 1, 1.3)]],
+    ['part-slow-rate', [cut('thirty', 1, 1.3), cut('sixty', 1, 2, [partSlow(0.8, 1.35, 1.65)])]],
     ['slow-slow-finish', [cut('sixty', 1, 1.7)], [slow(0.5), slow(0.7, 'b')]],
     ['eight', [cut('sixty', 1, 2, [slow(0.8)]), cut('stored', 2, 3, [slow(0.8)]),
       cut('stored', 3.017, 4, [slow(0.8)])]],
@@ -137,6 +147,8 @@ test('captions appear, fade in and leave on the same frames', async () => {
     ['text-before-slow', [cut('sixty', 1, 2, [caption([1.3, 1.9]), slow(0.5)])]],
     ['text-after-slow', [cut('sixty', 1, 2, [slow(0.5), caption([1.3, 1.9])])]],
     ['text-between-slows', [cut('sixty', 1, 2, [slow(0.5), caption([1.3, 1.9]), slow(0.7, 'b')])]],
+    ['text-after-part-slow', [cut('sixty', 1, 2, [partSlow(0.5, 1.2, 1.5), caption([1.3, 1.9])])]],
+    ['text-before-part-slow', [cut('sixty', 1, 2, [caption([1.3, 1.9]), partSlow(0.5, 1.2, 1.5)])]],
     ['text-joined', [cut('sixty', 1, 2), cut('ntsc', 3, 4)], [caption([0.7, 1.6])]],
     ['text-rate', [cut('sixty', 1, 1.5), cut('thirty', 3, 4, [caption([3.31, 3.8])])]],
   ]
@@ -176,12 +188,14 @@ test('fades, shakes and timed zooms have the same strength on every frame', asyn
     ['zoom-to-the-end', [cut('sixty', 1.013, 2, [zoom(1.3, 2)]), cut('sixty', 3, 3.2)]],
     ['zoom-slow', [cut('sixty', 1, 2, [zoom(1.3, 1.6), slow(0.5)])]],
     ['zoom-slowed-before', [cut('sixty', 1, 2, [slow(0.4), zoom(1.303, 1.61)])]],
+    ['zoom-part-slowed', [cut('sixty', 1, 2, [partSlow(0.4, 1.2, 1.5), zoom(1.303, 1.71)])]],
     ['zoom-rate', [cut('sixty', 1, 1.2), cut('ntsc', 3, 4, [zoom(3.2, 3.9)])]],
     ['zoom-twice', [cut('sixty', 1, 2, [zoom(1.1, 1.3), { ...zoom(1.6, 1.8), id: 'y' } as Effect])]],
     ['shake', [cut('sixty', 1, 2)], [shake(0.3, 0.8)]],
     ['shake-late', [cut('sixty', 1.007, 2, [shake(1.3, 1.9)])]],
     ['shake-late-more', [cut('sixty', 1.013, 2, [shake(1.3, 1.9)])]],
     ['shake-slow', [cut('sixty', 1, 2, [shake(1.3, 1.6), slow(0.5)])]],
+    ['shake-part-slowed', [cut('sixty', 1, 2, [partSlow(0.4, 1.2, 1.5), shake(1.303, 1.71)])]],
     ['shake-rate', [cut('sixty', 1, 1.2), cut('ntsc', 3, 4, [shake(3.2, 3.9)])]],
   ]
   const problems = (await inParallel(cases, async ([name, parts, finish]) => {

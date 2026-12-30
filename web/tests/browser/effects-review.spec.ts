@@ -155,7 +155,7 @@ test('a message says what a change of the cuts did to timed text', async ({ page
   await textAt(page, '0001', 'Hi')
   await add(page, 'Slow')
   await expect(message(page)).toContainText(
-    'Slow added. Its text now lasts 4 s. “GOAL” still starts at 00:02.5 in the clip.')
+    'Slow added to the whole cut. Its text now lasts 4 s. “GOAL” still starts at 00:02.5 in the clip.')
   await expect(message(page).getByRole('button', { name: 'Undo' })).toBeInViewport()
   await press(page, 'Control+z')
   await clock(page).fill('0002')

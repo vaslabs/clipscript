@@ -1,6 +1,6 @@
 /** What a change of the cuts did to texts that are placed by time. */
 import type { Clip, Effect, Id, Media, Project, Range } from '../model/project.ts'
-import { cutLength, formatTime, lengthAfter, partLength } from '../model/time.ts'
+import { formatTime, paceOf, timeAt, watchedAt } from '../model/time.ts'
 import { quoted } from '../script/why.ts'
 import { count, seconds } from './words.ts'
 
@@ -15,9 +15,9 @@ function timedTexts(effects: readonly Effect[]): Map<Id, Timed> {
 function shownAt({ parts }: Clip, media: readonly Media[], at: number): { part?: Id; at: number } {
   let start = 0
   for (const part of parts) {
-    const length = partLength(part, media)
-    if (at < start + length - 0.0005)
-      return { part: part.id, at: part.start + (at - start) * cutLength(part, media) / length }
+    const pace = paceOf(part, media)
+    const length = pace.at(-1)![1]
+    if (at < start + length - 0.0005) return { part: part.id, at: timeAt(pace, at - start) }
     start += length
   }
   return { at: 0 }
@@ -43,13 +43,17 @@ function onWholeClip(was: Clip, now: Clip, before: Project, after: Project): str
 }
 
 /** Slow motion makes the text of a cut last longer. */
-function inCut(was: Clip, now: Clip, partId: Id | undefined): string {
-  const effects = ({ parts }: Clip) => parts.find((one) => one.id === partId)?.effects ?? []
+function inCut(was: Clip, now: Clip, partId: Id | undefined, media: readonly Media[]): string {
+  const cut = ({ parts }: Clip) => parts.find((one) => one.id === partId)
+  const effects = (clip: Clip) => cut(clip)?.effects ?? []
   const old = timedTexts(effects(was))
   const changed = [...timedTexts(effects(now)).values()].flatMap(({ id, range }) => {
     const before = old.get(id)?.range
     if (!before || before.start !== range.start || before.end !== range.end) return []
-    const [from, to] = [was, now].map((one) => lengthAfter(range.end - range.start, effects(one)))
+    const [from, to] = [was, now].map((one) => {
+      const pace = paceOf(cut(one)!, media)
+      return watchedAt(pace, range.end) - watchedAt(pace, range.start)
+    })
     return Math.abs(from! - to!) > 0.05 ? [{ from: from!, to: to! }] : []
   })
   const [first] = changed
@@ -61,5 +65,5 @@ function inCut(was: Clip, now: Clip, partId: Id | undefined): string {
 /** Sentences to add to the message about a change, each with a space before it, or nothing. */
 export function textNews(before: Project, after: Project, clipId: Id, partId?: Id): string {
   const [was, now] = [before, after].map(({ clips }) => clips.find((one) => one.id === clipId))
-  return was && now ? inCut(was, now, partId) + onWholeClip(was, now, before, after) : ''
+  return was && now ? inCut(was, now, partId, after.media) + onWholeClip(was, now, before, after) : ''
 }

@@ -469,10 +469,12 @@ test('an edit keeps the cut and its moment, not the time in the clip', async ({ 
   await go('3')
   await type(page, 'Start', '00:07')
   await isAt('00:07.000', '00:02.000', 420)
-  // Twice as slow, the same moment comes later.
+  // Slow motion starts at this moment, so the moment stays. For all of the cut, it comes later.
   await go('2.5')
   await isAt('00:07.500', '00:02.500', 450)
   await add(page, 'Slow')
+  await isAt('00:07.500', '00:02.500', 450)
+  await row(page, 'Slow').getByRole('button', { name: 'Whole cut' }).click()
   await isAt('00:07.500', '00:03.000', 450)
   // A cut that is gone: what took its place.
   await press(page, 'ArrowUp', SECOND)

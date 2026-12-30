@@ -2,7 +2,7 @@ import {
   type Clip, type Effect, type Id, type Media, type Part, type Project, type Range, UNWRITABLE,
 } from '../model/project.ts'
 import {
-  effectRange, exactCuts, floorToMillisecond, frameCounts, joinedLengthOf, lengthsThrough, type Rate,
+  type Clock, effectRange, exactCuts, floorToMillisecond, frameCounts, joinedLengthOf, lengthsThrough, type Rate,
   scriptTime, tidyNumber,
 } from '../model/time.ts'
 import { captionFits, shownWords } from '../render/caption.ts'
@@ -38,12 +38,6 @@ function number(value: number): string {
 function range({ start, end }: Range): string {
   return `[${scriptTime(start)} ${scriptTime(end)}]`
 }
-
-/**
- * The clock at some place: its exact times, those that people see, the frame rate, and how long
- * it all is as watched.
- */
-type Clock = { exact: Range; seen: Range; rate: Rate | undefined; length: number }
 
 function effectTimes(times: Range, { exact, seen, rate }: Clock): string {
   return range(effectRange(times, seen, exact, rate))
@@ -90,7 +84,8 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
   const write = (...words: (string | false | undefined)[]) =>
     `(${[effect.type, ...words].filter(Boolean).join(' ')})`
   switch (effect.type) {
-    case 'slow': return write(number(effect.factor))
+    case 'slow':
+      return write(number(effect.factor), effect.range && effectTimes(effect.range, clock))
     case 'zoom': return write(number(effect.amount),
       effect.position !== 'center' && `:${effect.position}`,
       effect.range && effectTimes(effect.range, clock))
@@ -156,7 +151,7 @@ function thread(first: string, next: readonly string[], indent: string): string 
 
 function steps(effects: readonly Effect[], media: readonly Media[], frame: Frame, clock: Clock,
   partId?: Id): string[] {
-  const lengths = lengthsThrough(clock.length, effects)
+  const lengths = lengthsThrough(clock, effects)
   return effects
     .map((effect, i) => step(effect, media, frameAfter(frame, effects.slice(0, i)),
       { ...clock, length: lengths[i]! }, partId))

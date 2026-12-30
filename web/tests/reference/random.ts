@@ -48,7 +48,10 @@ export function randomProject(random: () => number, media: Media[]): Project {
     partId ? clip().parts.find((one) => one.id === partId)!.effects : clip().finish
   const changes = (effect: Effect): object => {
     switch (effect.type) {
-      case 'slow': return { factor: pick([0.1, 0.25, 1 / 3, 0.99, from(0.1, 0.99)]) }
+      case 'slow': {
+        const factor = pick([0.1, 0.25, 1 / 3, 0.99, from(0.1, 0.99)])
+        return { factor, ...(factor === 0.25 && { range: undefined }) }
+      }
       case 'zoom': {
         const position = pick(POSITIONS)
         return { amount: from(1, 10), position, ...(position.startsWith('top') && { range: undefined }) }

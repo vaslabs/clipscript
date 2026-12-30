@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import {
   clipLength, firstFrameFrom, floorToMillisecond, formatTime, frameAt, frameTime, joinedLength,
-  parseTime,
+  type Pace, paceOf, parseTime, timeAt, watchedAt,
 } from '../../src/model/time.ts'
+import type { Effect } from '../../src/model/project.ts'
 import { goal, part, projectWith } from './samples.ts'
 
 test.each([
@@ -54,4 +55,18 @@ test('a clip is as long as it is watched', () => {
   expect(clipLength(projectWith([{
     id: 'c', name: '', parts: [part('p', 1.0009, 2.0001)], finish: [],
   }]), 'c')).toBe(1)
+})
+
+const slow = (id: string, factor: number, start?: number, end?: number): Effect =>
+  ({ id, type: 'slow', factor, ...(end !== undefined && { range: { start: start!, end } }) })
+const pace = (...effects: Effect[]) => paceOf(part('p', 1, 5, effects), [])
+const seen = (one: Pace) => [1, 2, 3, 4, 5].map((time) => watchedAt(one, time))
+
+test('slow motion for a part stretches only that, and later effects keep their moments', () => {
+  expect(seen(pace(slow('a', 0.5, 2, 3)))).toEqual([0, 1, 3, 4, 5])
+  expect(seen(pace(slow('a', 0.5, 2, 3), slow('b', 0.5)))).toEqual([0, 2, 6, 8, 10])
+  expect(seen(pace(slow('a', 0.5, 1, 3), slow('b', 0.5, 2, 4)))).toEqual([0, 2, 6, 8, 9])
+  expect(seen(pace(slow('a', 0.5, 4, 5)))).toEqual([0, 1, 2, 3, 5])
+  const two = pace(slow('a', 0.5, 1, 3), slow('b', 0.5, 2, 4))
+  for (const time of [1, 1.7, 2, 2.9, 4, 4.5, 5]) expect(timeAt(two, watchedAt(two, time))).toBeCloseTo(time, 9)
 })

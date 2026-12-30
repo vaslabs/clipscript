@@ -73,20 +73,78 @@ export function roundEven(value: number): number {
   return below % 2 === 0 ? below : below + 1
 }
 
-/** How long the video is before each effect, and after the last. Only slow motion changes it. */
-export function lengthsThrough(length: number, effects: readonly Effect[]): number[] {
-  const lengths = [length]
-  for (const effect of effects) {
-    // Rounded at every step, like the command line.
-    if (effect.type === 'slow') length = tidyNumber(length / tidyNumber(effect.factor))
-    lengths.push(length)
-  }
-  return lengths
+/**
+ * Times on a clock with the seconds as watched, in order. Between two of them the speed is the
+ * same. The first and last are the ends of the clock.
+ */
+export type Pace = readonly (readonly [time: number, watched: number])[]
+
+/** The clock at some place: its exact times, those that people see, and its length as watched. */
+export type Clock = { exact: Range; seen: Range; rate?: Rate | undefined; length: number }
+
+export function clockOf(seen: Range, length: number, rate?: Rate): Clock {
+  const start = floorToMillisecond(seen.start)
+  return { exact: { start, end: tidyNumber(start + length) }, seen, rate, length }
 }
 
-/** How long something is after some effects. */
-export function lengthAfter(length: number, effects: readonly Effect[]): number {
-  return lengthsThrough(length, effects).at(-1)!
+/** Two neighbours of a pace: those around a time or, with `by` 1, around a moment as watched. */
+function around(pace: Pace, value: number, by: 0 | 1) {
+  let i = 1
+  while (i < pace.length - 1 && value > pace[i]![by]) i++
+  return [pace[i - 1]!, pace[i]!] as const
+}
+
+/** Seconds as watched, for a time on the clock. As `position` in advanced/video.py. */
+export function watchedAt(pace: Pace, time: number): number {
+  const [[start, seen], [end, last]] = around(pace, time, 0)
+  return seen + (time - start) * (last - seen) / (end - start)
+}
+
+/** The time on the clock that is seen after so many seconds. */
+export function timeAt(pace: Pace, watched: number): number {
+  const [[start, seen], [end, last]] = around(pace, watched, 1)
+  return start + (watched - seen) * (end - start) / (last - seen)
+}
+
+/** The pace after slow motion, for all of it or a part. As `slow` in advanced/video.py. */
+export function slowedPace(pace: Pace, factor: number, when?: Range): Pace {
+  const [first, last] = when ? [watchedAt(pace, when.start), watchedAt(pace, when.end)]
+    : [0, pace.at(-1)![1]]
+  const later = (watched: number) => {
+    const slowed = Math.min(Math.max(watched - first, 0), last - first)
+    return tidyNumber(watched - slowed + slowed / factor)
+  }
+  const points = new Map(pace.map(([time, watched]) => [time, later(watched)]))
+  if (when) for (const [time, watched] of [[when.start, first], [when.end, last]] as const)
+    if (time > pace[0]![0] && time < pace.at(-1)![0]) points.set(time, later(watched))
+  return [...points].toSorted(([one], [other]) => one - other)
+}
+
+/** The pace after one effect. Only slow motion changes it. */
+export function paceAfter(pace: Pace, effect: Effect, { seen, exact, rate }: Clock): Pace {
+  return effect.type !== 'slow' ? pace : slowedPace(pace, tidyNumber(effect.factor),
+    effect.range && effectRange(effect.range, seen, exact, rate))
+}
+
+/** The pace before each effect, and after the last. */
+export function pacesThrough(clock: Clock, effects: readonly Effect[]): Pace[] {
+  const paces: Pace[] = [[[clock.exact.start, 0], [clock.exact.end, clock.length]]]
+  for (const effect of effects) paces.push(paceAfter(paces.at(-1)!, effect, clock))
+  return paces
+}
+
+/** How long the video is before each effect, and after the last. */
+export function lengthsThrough(clock: Clock, effects: readonly Effect[]): number[] {
+  return pacesThrough(clock, effects).map((pace) => pace.at(-1)![1])
+}
+
+/** The pace of a cut after all its effects. */
+export function paceOf(part: Part, media: readonly Media[]): Pace {
+  return pacesThrough(clockOf(part, cutLength(part, media), rateOf(part, media)), part.effects).at(-1)!
+}
+
+function rateOf({ mediaId }: Pick<Part, 'mediaId'>, media: readonly Media[]): Rate | undefined {
+  return media.find((one) => one.id === mediaId)?.fps
 }
 
 /** The ticks in a second of a file. If they weren't noted, those that ffmpeg itself would use. */
@@ -150,7 +208,7 @@ export function cutLength(part: Pick<Part, 'mediaId' | 'start' | 'end'>,
 
 /** A cut's length as watched. */
 export function partLength(part: Part, media: readonly Media[]): number {
-  return lengthAfter(cutLength(part, media), part.effects)
+  return paceOf(part, media).at(-1)![1]
 }
 
 /** `length` is in the recording, and `watched` is after the cut's slow motion. */
@@ -169,21 +227,20 @@ const UNCLEAR = 0.02
  * always rounds down. That is less than a frame, so it still selects the same ones.
  */
 export function exactCuts({ parts }: Clip, media: readonly Media[]): ExactCut[] {
-  const rate = media.find((one) => one.id === parts[0]?.mediaId)?.fps
+  const rate = parts[0] && rateOf(parts[0], media)
   let total = 0
   return parts.map((part) => {
     const { start, end } = exactRange(part, media)
-    const cut = (to: number): ExactCut => {
-      const length = tidyNumber(to - start)
-      return { start, end: to, length, watched: lengthAfter(length, part.effects) }
-    }
+    const paceTo = (to: number) => pacesThrough({ exact: { start, end: to }, seen: part,
+      rate: rateOf(part, media), length: tidyNumber(to - start) }, part.effects).at(-1)!
+    const cut = (to: number): ExactCut =>
+      ({ start, end: to, length: tidyNumber(to - start), watched: paceTo(to).at(-1)![1] })
     let exact = cut(end)
     if (rate) {
       const frames = frameCount(total + exact.watched, rate)
       const over = frames - Math.floor(frames) - (0.5 - UNCLEAR)
-      const slowdown = lengthAfter(1, part.effects)
       if (over > 0 && over < 2 * UNCLEAR)
-        exact = cut(tidyNumber(end - frameTime(over, rate) / slowdown))
+        exact = cut(tidyNumber(timeAt(paceTo(end), exact.watched - frameTime(over, rate))))
     }
     total += exact.watched
     return exact
@@ -203,13 +260,21 @@ export function joinedLengthOf(clip: Clip, media: readonly Media[]): number {
 export function joinedTime(clip: Clip, media: readonly Media[], index: number, at: number): number {
   const part = clip.parts[index]!
   const cuts = exactCuts(clip, media)
-  const inside = Math.min(lengthAfter(at - part.start, part.effects), cuts[index]!.watched)
+  const inside = Math.min(tidyNumber(watchedAt(paceOf(part, media), at)), cuts[index]!.watched)
   return cuts.slice(0, index).reduce((sum, { watched }) => sum + watched, 0) + inside
+}
+
+/** The pace of the joined clock after the effects of the whole clip. */
+export function finishPace(clip: Clip, media: readonly Media[]): Pace {
+  const length = joinedLengthOf(clip, media)
+  // A clip without cuts lasts no time, and has no pace.
+  return pacesThrough(clockOf({ start: 0, end: length }, length, clip.parts[0]
+    && rateOf(clip.parts[0], media)), length ? clip.finish : []).at(-1)!
 }
 
 /** The finished clip's length as watched. */
 export function clipLengthOf(clip: Clip, media: readonly Media[]): number {
-  return lengthAfter(joinedLengthOf(clip, media), clip.finish)
+  return finishPace(clip, media).at(-1)![1]
 }
 
 /** How many frames each cut gets, as frame_counts in pipeline/join.py. */

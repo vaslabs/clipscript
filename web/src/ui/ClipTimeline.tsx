@@ -4,7 +4,7 @@ import { useRef } from 'preact/hooks'
 import { floorToMillisecond, formatTime, joinedLengthOf } from '../model/time.ts'
 import { EffectBar, timedEffect } from './EffectBar.tsx'
 import { frame, goTo, plan, playing, time } from './finished.ts'
-import { firstsOf, framesOf, momentAt } from './moments.ts'
+import { firstsOf, frameIn, framesOf, momentAt } from './moments.ts'
 import { openIn } from './panel.ts'
 import { clip, leaveCut, pick, project, selected } from './studio.ts'
 import { clamp, follow, Marks } from './Timeline.tsx'
@@ -114,16 +114,19 @@ function TimedBar() {
   const timeOf = (n: number) => n >= high ? last
     : partId ? momentAt(now, n).at : floorToMillisecond(n / frameCount * last)
   const [from, to] = [frames[0], frames[1] + 1]
+  // Changing when slow motion is moves the frames after it, so the moment counts, not the frame.
+  const show = (n: number) => goTo(partId && timed!.effect.type === 'slow'
+    ? frameIn(plan.value!, index, momentAt(now, n).at) : n)
   return (
     <EffectBar from={from / frameCount} to={to / frameCount} bottom="2px" at={(held, by, range) => {
       const shift = Math.round(by * frameCount)
       if (held === 'end') {
         const end = clamp(to + shift, from + 1, high)
-        goTo(end - 1)
+        show(end - 1)
         return { ...range, end: timeOf(end) }
       }
       const start = clamp(from + shift, low, held === 'all' ? high - (to - from) : to - 1)
-      goTo(start)
+      show(start)
       return { start: timeOf(start), end: held === 'all' ? timeOf(start + to - from) : range.end }
     }} />
   )

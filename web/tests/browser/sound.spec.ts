@@ -51,6 +51,7 @@ const cases: Case[] = [
   { name: 'mono-music', parts: [cut('mono', 2.3, 4)], finish: [music('wav', 0.5)] },
   { name: 'plain', parts: [cut('stereo', 1.1, 3), cut('silent', 1, 2), cut('stereo', 6, 8)] },
   { name: 'slow', parts: [cut('stereo', 1, 3, [slow(0.5)])] },
+  { name: 'slow-part', parts: [cut('stereo', 1, 4, [{ ...slow(0.5), range: { start: 2, end: 3 } } as Effect])] },
   { name: 'slower', parts: [cut('mono', 1, 2, [slow(0.3)])] },
   { name: 'music', parts: [cut('stereo', 1, 4)], finish: [music('wav', 0.5)] },
   { name: 'music-loud', parts: [cut('stereo', 1, 4, [volume(2)])], finish: [music('mp3', 1)] },

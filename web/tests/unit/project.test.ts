@@ -199,6 +199,15 @@ describe('a new effect', () => {
     expect(newZoom(100, [newZoom(105)])).toMatchObject({ range: { start: 100, end: 105 } })
     expect(newZoom(107, [newZoom(105)])).toMatchObject({ range: { start: 107, end: 110 } })
   })
+  test('slow motion does too, and text after it covers less of the recording', () => {
+    const slower = newEffect('slow', { span, at: 105 })
+    expect(slower).toMatchObject({ factor: 0.5, range: { start: 105, end: 110 } })
+    expect(newEffect('slow', { span, at: 100 })).not.toHaveProperty('range')
+    const textAt = (at: number) => newEffect('text', { span, at, effects: [slower] })
+    expect(textAt(101)).toMatchObject({ range: { start: 101, end: 103 } })
+    expect(textAt(104)).toMatchObject({ range: { start: 104, end: 105.5 } })
+    expect(textAt(106)).toMatchObject({ range: { start: 106, end: 107 } })
+  })
   test('needs a moment inside the cut', () => {
     expect(() => newEffect('text', { span, at: 110 })).toThrow(EditError)
     expect(() => newEffect('shake', { span, at: 99 })).toThrow('inside')
