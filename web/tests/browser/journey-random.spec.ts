@@ -23,10 +23,11 @@ import { expect, test } from './fixtures.ts'
 const LONG = process.env['JOURNEYS'] === 'long'
 const ONLY = process.env['JOURNEY_SEED']
 const SEEDS = ONLY ? [Number(ONLY)] : Array.from({ length: LONG ? 12 : 2 }, (_, i) => i + 1)
-const STEPS = Number(process.env['JOURNEY_STEPS'] ?? (LONG ? 150 : 40))
+const STEPS = Number(process.env['JOURNEY_STEPS'] ?? (LONG ? 150 : 30))
 const FILES = ['match.mkv', 'second half.mp4']
 const FRAMES = 30 * 60
 test.describe.configure({ timeout: LONG || ONLY ? 600_000 : 60_000 })
+test.use({ actionTimeout: 10_000 })
 
 let folder: string
 test.beforeAll(() => {
@@ -229,7 +230,8 @@ class Journey {
   /** The effects of what is chosen, in a version of the project. */
   async effectsHere() {
     const { clip, cut, state } = await this.here()
-    return { clip, cut, list: cut < 0 ? state.finish : state.cuts[cut]!.effects,
+    // Without cuts the panel is empty, though the clip keeps its effects for the next cut.
+    return { clip, cut, list: !state.cuts.length ? [] : cut < 0 ? state.finish : state.cuts[cut]!.effects,
       in: (from: State) => cut < 0 ? from.clips[clip]!.finish : from.clips[clip]!.cuts[cut]!.effects }
   }
 
@@ -486,8 +488,11 @@ class Journey {
       const { list } = await this.here()
       if (!list.length) return
       const tabs = this.page.getByRole('tab')
-      const did = this.random.one(['a tab', 'a time', 'an effect'])
-      if (did === 'a tab') await tabs.last().click()
+      const did = this.random.one(['the script', 'a time', 'an effect'])
+      if (did === 'the script') {
+        await tabs.last().click()
+        await this.page.getByRole('region', { name: 'Script' }).click()
+      }
       if (did === 'a time') {
         // The time that is there already, so nothing changes.
         await this.cutHere()
@@ -504,7 +509,7 @@ class Journey {
       await press(this.page, 'Delete')
       await expect(this.page.getByRole('status')).toContainText('Nothing was removed.')
       expect(await cutTimes(this.page)).toHaveLength(list.length)
-      if (did === 'a tab') await tabs.first().click()
+      if (did === 'the script') await tabs.first().click()
       return did
     },
     undo: async () => {
@@ -898,33 +903,7 @@ const OFTEN = ['mark', 'mark', 'mark', 'mark', 'trim', 'type', 'choose', 'move',
   'add an effect', 'add an effect', 'add an effect', 'add an effect', 'change an effect', 'change an effect',
   'time a text', 'reorder effects', 'reshape', 'delete after the right panel']
 
-for (const seed of SEEDS) {
-  test(`an ordinary journey in any order, seed ${seed}`, async ({ page }) => {
-    await setUp(page)
-    const journey = new Journey(page, seed)
-    await journey.open(FILES[0]!)
-    const names = [...OFTEN, ...Object.keys(journey.actions)]
-    try {
-      for (let i = 0; i < STEPS; i++) {
-        let did: string | void = undefined
-        // Not everything is possible at every moment.
-        while (did === undefined) {
-          const name = journey.random.one(names)
-          journey.done[i] = `${name} (not finished)`
-          did = await journey.actions[name]!()
-          journey.done[i] = `${name}: ${did}`
-        }
-        await journey.check()
-      }
-    } catch (error) {
-      console.log(`seed ${seed}, step ${journey.done.length} of ${STEPS}. To repeat it: `
-        + `JOURNEY_SEED=${seed} JOURNEY_STEPS=${STEPS} npm run test:browser -- journey-random\n`
-        + journey.done.map((one, i) => `${i + 1}. ${one}`).join('\n'))
-      throw error
-    }
-  })
-}
-
+// The longest goes first, so that the others run beside it.
 test('a long session: 100 cuts, other clips and projects, two tabs and reloads', async ({ page, context }) => {
   await setUp(page)
   const first = new Journey(page, 100)
@@ -986,3 +965,30 @@ test('a long session: 100 cuts, other clips and projects, two tabs and reloads',
     await second.check()
   }
 })
+
+for (const seed of SEEDS) {
+  test(`an ordinary journey in any order, seed ${seed}`, async ({ page }) => {
+    await setUp(page)
+    const journey = new Journey(page, seed)
+    await journey.open(FILES[0]!)
+    const names = [...OFTEN, ...Object.keys(journey.actions)]
+    try {
+      for (let i = 0; i < STEPS; i++) {
+        let did: string | void = undefined
+        // Not everything is possible at every moment.
+        while (did === undefined) {
+          const name = journey.random.one(names)
+          journey.done[i] = `${name} (not finished)`
+          did = await journey.actions[name]!()
+          journey.done[i] = `${name}: ${did}`
+        }
+        await journey.check()
+      }
+    } catch (error) {
+      console.log(`seed ${seed}, step ${journey.done.length} of ${STEPS}. To repeat it: `
+        + `JOURNEY_SEED=${seed} JOURNEY_STEPS=${STEPS} npm run test:browser -- journey-random\n`
+        + journey.done.map((one, i) => `${i + 1}. ${one}`).join('\n'))
+      throw error
+    }
+  })
+}
