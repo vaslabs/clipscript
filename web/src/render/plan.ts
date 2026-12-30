@@ -93,9 +93,9 @@ export type RenderPlan = Size & {
 
 /** Floating point noise, in frames. ffmpeg's times are exact fractions. */
 const NOISE = 1e-6
-/** pipeline/join.py moves pictures this much earlier before matching them to a frame rate. */
-const JOIN_SHIFT = 0.000833
 const MICROSECONDS = 1_000_000
+/** pipeline/join.py moves pictures this many microseconds earlier before matching them to a frame rate. */
+const JOIN_SHIFT = 833
 const VERTICAL = { width: 1080, height: 1920 }
 const SIDEWAYS = 11
 const UPWARDS = 8
@@ -126,7 +126,7 @@ type Stream = Size & {
   count: number
   /** ffmpeg keeps times as whole ticks, and this says how many there are in how many seconds. */
   clock: Rate
-  /** The tick at which frame i starts. Only the differences between frames count. */
+  /** The tick at which frame i starts. */
   ticks(i: number): number
   at(i: number): PlannedFrame
 }
@@ -139,14 +139,23 @@ function watched(time: number, { start, end, length }: Clock): number {
 }
 
 /**
- * The last frame that ffmpeg's fps filter puts at or before frame n of its output, if frames
- * are first moved a little earlier. It rounds to the nearest frame, and halves up. Outside the
- * stream, its first or last frame is held.
+ * The frame of a stream that frame n shows after ffmpeg's fps filter: the last one that goes to n
+ * or before it. The filter goes to the nearest frame, and halves up. `retime` changes the ticks
+ * first, and `clock` counts what it returns. From where the stream ends, also to the nearest
+ * frame, the frame before that is held; so at a lower rate, the stream's last may never show.
  */
-function shownAt(n: number, fps: number, stream: Stream, earlier: number): number {
-  const seconds = (n + 0.5) / fps + earlier - stream.start
-  const frame = Math.ceil(seconds * stream.fps - NOISE) - 1
-  return Math.min(Math.max(0, frame), stream.count - 1)
+function shownAt(n: number, rate: Rate, stream: Stream, clock: Rate, speed: number,
+  retime: (ticks: number) => number): number {
+  // In whole numbers, so that halves are exact.
+  const whole = clock[0] * rate[1]
+  const nearest = (ticks: number) => Math.floor((2 * ticks * clock[1] * rate[0] + whole) / (2 * whole))
+  const place = (i: number) => nearest(retime(stream.ticks(i)))
+  const lasting = Math.round(clock[0] * stream.rate[1] / (clock[1] * stream.rate[0]))
+  const end = nearest(retime(stream.ticks(stream.count - 1)) + lasting)
+  const past = Math.ceil((n + 1) * rate[1] / rate[0] * speed * stream.fps) + 2
+  let i = Math.min(stream.count - 1, past)
+  while (i > 0 && place(i) > Math.min(n, end - 1)) i--
+  return i
 }
 
 /** The ticks in a second of a file. If they weren't noted, those that ffmpeg itself would use. */
@@ -177,7 +186,7 @@ function source(part: Part, media: Media): Stream {
   if (media.duration !== undefined) last = Math.min(last, Math.round(media.duration * fps) - 1)
   return {
     width: media.width, height: media.height, rate, fps, start: first / fps - start,
-    count: Math.max(1, last - first + 1), clock: [timescale, 1], ticks: (i) => tick(first + i),
+    count: Math.max(1, last - first + 1), clock: [timescale, 1], ticks: (i) => tick(first + i) - from,
     at: (i) => ({
       part: 0, mediaId: media.id, sourceFrame: first + i, sourceTime: (first + i) / fps, steps: [],
     }),
@@ -187,19 +196,11 @@ function source(part: Part, media: Media): Stream {
 /** Stretches the time between frames, drops fractions of ticks, and goes to the nearest frames. */
 function slow(stream: Stream, factor: number, length: number): Stream {
   const { rate, fps, clock } = stream
-  const place = (i: number) => {
-    const ticks = Math.trunc((stream.ticks(i) - stream.ticks(0)) / factor)
-    // In whole numbers, so that halves are exact.
-    const [frames, whole] = [ticks * clock[1] * rate[0], clock[0] * rate[1]]
-    return Math.floor((2 * frames + whole) / (2 * whole))
-  }
+  const from = stream.ticks(0)
   return {
     ...stream, start: 0, count: Math.max(1, frameFrom(length, fps)), clock: rate, ticks: (i) => i,
-    at(n) {
-      let i = Math.min(stream.count - 1, Math.ceil((n + 1) * factor) + 2)
-      while (i > 0 && place(i) > n) i--
-      return stream.at(i)
-    },
+    at: (n) => stream.at(shownAt(n, rate, stream, clock, factor,
+      (ticks) => Math.trunc((ticks - from) / factor))),
   }
 }
 
@@ -323,9 +324,9 @@ function fadeOut(stream: Stream, start: number, length: number): Stream {
 function shake(before: Stream, effect: Extract<Effect, { type: 'shake' }>, clock: Clock): Stream {
   const { fps, width, height } = before
   // It first moves frames to the nearest whole frame time.
+  const from = Math.floor(before.start * fps + 0.5 + NOISE)
   const stream: Stream = {
-    ...before, start: Math.floor(before.start * fps + 0.5 + NOISE) / fps,
-    clock: before.rate, ticks: (i) => i,
+    ...before, start: from / fps, clock: before.rate, ticks: (i) => from + i,
   }
   const strength = tidyNumber(effect.strength)
   const moment = (time: number) => (floorToMillisecond(time) - clock.start) * clock.length
@@ -421,6 +422,11 @@ function join(parts: Stream[], counts: number[]): Stream {
     starts.push(end)
     end += micro(count - 1) + micro(1)
   }
+  const shown = (n: number, stream: Stream) => {
+    const { clock } = stream
+    return shownAt(n, rate, stream, [MICROSECONDS, 1], 1,
+      (ticks) => Math.round(ticks * clock[1] * MICROSECONDS / clock[0]) - JOIN_SHIFT)
+  }
   const partAt = (n: number) => firsts.findLastIndex((first) => first <= n)
   return {
     width, height, rate, fps, start: 0, count: total, clock: [MICROSECONDS, 1],
@@ -428,7 +434,7 @@ function join(parts: Stream[], counts: number[]): Stream {
     at(n) {
       const part = partAt(n)
       const stream = fitted[part]!
-      return { ...stream.at(shownAt(n - firsts[part]!, fps, stream, JOIN_SHIFT)), part }
+      return { ...stream.at(shown(n - firsts[part]!, stream)), part }
     },
   }
 }

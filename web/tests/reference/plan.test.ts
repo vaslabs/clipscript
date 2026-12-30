@@ -109,13 +109,19 @@ test('the same frames of the recording are shown, in the same number', async () 
       ['sixty', 'stored', 'ntsc'].map((id, k) => [`typed-${id}-${finish}`,
         typedCuts(i * 3 + k, id, [0.5, 0.8, 0.3, 1, 0.65, 0.9]), finish < 1 ? [slow(finish, 'f')] : []])),
   ]
+  // Recordings of different rates and clocks, in every order.
+  const ids = ['sixty', 'ntsc', 'stored', 'thirty', 'ntsc', 'sixty', 'thirty', 'stored']
+  const mixed = [21, 22, 23, 24, 25, 26].flatMap((seed) => ids.flatMap((id, i) =>
+    typedCuts(seed * 10 + i, id, [1, [0.8, 1, 0.5, 1][i % 4]!]).map((one) => ({ ...one, id: `${seed}${i}${one.id}` }))))
+  for (const first of ['sixty', 'thirty', 'ntsc'])
+    cases.push([`mixed-${first}`, [cut(first, 0.5, 1), ...mixed]])
   const results = await inParallel(cases, async ([name, parts, finish]) => {
     const { video, frames } = await make(name, parts, finish)
     return { name, shown: numbersIn(video, '1920:1080:0:0'), planned: frames.map((one) => one.sourceFrame) }
   })
   for (const { name, shown, planned } of results) {
     const wrong = planned.flatMap((frame, n) =>
-      frame === shown[n] ? [] : [`${n}: ${frame} not ${shown[n]}`]).slice(0, 8)
+      frame === shown[n] ? [] : [`${n}: ${frame} not ${shown[n]}`]).slice(0, 60)
     expect.soft({ name, count: planned.length, wrong }).toEqual({ name, count: shown.length, wrong: [] })
   }
 }, 120_000)

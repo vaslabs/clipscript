@@ -375,7 +375,7 @@ function readMedia(value: unknown, read: Reader): Media {
   if (from.hasAudio !== undefined) media.hasAudio = from.hasAudio as boolean
   // Not worth refusing a project for: without it, a slowed frame may be one off.
   const timescale = from.timescale
-  if (Number.isInteger(timescale) && Number(timescale) >= 1 && Number(timescale) <= 1e9)
+  if (Number.isInteger(timescale) && Number(timescale) >= 100 && Number(timescale) <= 1e9)
     media.timescale = Number(timescale)
   const problem = mediaProblem(media)
   if (problem) read.fail(problem)

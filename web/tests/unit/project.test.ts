@@ -208,8 +208,8 @@ test('samples are what they say', () => {
 
 test('the clock of a file is kept if it can be used, and dropped if not', () => {
   const project: any = goal()
-  for (const value of [15360, undefined, 0, -1, 1.5, 'x', null, 2e9]) {
+  for (const value of [100, undefined, 0, -1, 1, 2, 99, 150.5, 'x', null, 2e9]) {
     project.media[0].timescale = value
-    expect(parseProject(project).media[0]!.timescale).toBe(value === 15360 ? value : undefined)
+    expect(parseProject(project).media[0]!.timescale).toBe(value === 100 ? value : undefined)
   }
 })
