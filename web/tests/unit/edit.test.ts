@@ -94,6 +94,18 @@ describe('text when a cut is trimmed', () => {
     expect(words(retimePart(goal(), 'goal', 'p1', { end: 1874 })).range)
       .toEqual({ start: 1873, end: 1874 })
   })
+  test('other effects go with the time they were for, instead of moving to another', () => {
+    const effects: Effect[] = [
+      { id: 'gone', type: 'mute', range: { start: 5, end: 6 } },
+      { id: 'edge', type: 'zoom', amount: 2, position: 'center', range: { start: 4, end: 5 } },
+      { id: 'short', type: 'volume', amount: 0, range: { start: 3.8, end: 5.5 } },
+      { id: 'whole', type: 'mute' },
+    ]
+    const project = projectWith([{ id: 'c', name: 'C', parts: [part('p', 0, 6, effects)], finish: [] }])
+    expect(retimePart(project, 'c', 'p', { end: 4 }).clips[0]!.parts[0]!.effects).toEqual([
+      { ...effects[2], range: { start: 3.8, end: 4 } }, effects[3]])
+  })
+
   test('text that would vanish moves inside at its full length', () => {
     expect(words(retimePart(goal(), 'goal', 'p1', { end: 1872 })).range)
       .toEqual({ start: 1870.5, end: 1872 })

@@ -1,5 +1,5 @@
 /** What a change of the cuts did to texts and other effects that are placed by time. */
-import type { Clip, Effect, Id, Media, Project, Range } from '../model/project.ts'
+import { type Clip, type Effect, finishSpan, type Id, type Media, type Project, type Range } from '../model/project.ts'
 import { stepOf } from '../model/steps.ts'
 import { formatTime, paceOf, timeAt, watchedAt } from '../model/time.ts'
 import { quoted } from '../script/why.ts'
@@ -68,8 +68,28 @@ function inCut(was: Clip, now: Clip, partId: Id | undefined, media: readonly Med
     : ` Its ${changed.length} texts now last ${first.to > first.from ? 'longer' : 'shorter'}.`
 }
 
+/** Those whose time is not in this span any more. */
+function lost(before: readonly Effect[], after: readonly Effect[], span: Range | null): Effect[] {
+  const left = timedIn(after)
+  return [...timedIn(before).values()].filter(({ id, range }) =>
+    !left.has(id) && (!span || range.start >= span.end || range.end <= span.start))
+}
+
+/** Effects whose time isn't in their cut or in the clip any more. Someone who removes one knows it. */
+function gone(was: Clip, now: Clip, media: readonly Media[]): string {
+  const names = [
+    ...now.parts.flatMap((one) =>
+      lost(was.parts.find(({ id }) => id === one.id)?.effects ?? [], one.effects, one)),
+    ...lost(was.finish, now.finish, finishSpan(now, media)),
+  ].map(({ type }) => stepOf(type).name)
+  if (!names.length) return ''
+  return names.length === 1 ? ` ${names[0]} was removed, as its time was cut off.`
+    : ` ${names.length} effects were removed, as their times were cut off.`
+}
+
 /** Sentences to add to the message about a change, each with a space before it, or nothing. */
 export function textNews(before: Project, after: Project, clipId: Id, partId?: Id): string {
   const [was, now] = [before, after].map(({ clips }) => clips.find((one) => one.id === clipId))
-  return was && now ? inCut(was, now, partId, after.media) + onWholeClip(was, now, before, after) : ''
+  return was && now ? gone(was, now, after.media) + inCut(was, now, partId, after.media)
+    + onWholeClip(was, now, before, after) : ''
 }

@@ -62,10 +62,13 @@ DENOISERS = {"gentle": ("afftdn=nr=12:nf=-35", 0.025),
              "voice": (f"arnndn=m={filter_value(VOICE_MODEL)}", 0.01)}
 
 
-def _share(video, when):
-    """How much of a change is heard at `t`: 1 during this time, and 0 from RAMP away."""
+def _share(video, when, at_edges=0.5):
+    """How much of a change is heard at `t`: 1 during this time, and 0 away from it.
+
+    Half at the edges, so that two changes in a row don't add up there.
+    """
     start, end = (video.position(time) for time in (when.start, when.end))
-    return f"clip(1+min(t-{start:.6f},{end:.6f}-t)/{RAMP},0,1)"
+    return f"clip({at_edges}+min(t-{start:.6f},{end:.6f}-t)/{RAMP},0,1)"
 
 
 class Graph:
@@ -266,7 +269,8 @@ class Graph:
     def _mute(self, video, mute):
         picture, sound = self.visit(mute.video)
         if sound and mute.when:
-            quiet = f"aeval='val(ch)*(1-{_share(video, mute.when)})':c=same"
+            # Silent up to the edges, so that nothing is heard between two in a row.
+            quiet = f"aeval='val(ch)*(1-{_share(video, mute.when, at_edges=1)})':c=same"
             return picture, self.add([sound], quiet)
         if sound:
             # ffmpeg refuses filter results that nothing uses.

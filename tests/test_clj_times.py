@@ -111,6 +111,15 @@ class Times(unittest.TestCase):
             with self.subTest(step):
                 self.assertLess(steepest(self.sound(f"{cut} {step})")), 1.5 * steepest(usual))
 
+    def test_volumes_in_a_row_hardly_overlap(self):
+        cut = "(-> rec (cut [00:01 00:01.8])"
+        for amount, most in ((0, 0.0001), (0.5, 0.18), (2, 0.7), (3, 0.96)):
+            with self.subTest(amount):
+                sound = self.sound(f"{cut} (volume {amount} [00:01.2 00:01.501])"
+                                   f" (volume {amount} [00:01.501 00:01.7]))")
+                near = sound[round(0.49 * RATE):round(0.51 * RATE)]
+                self.assertLess(max(map(abs, near)), most)
+
     def test_nothing_is_heard_at_the_edges_of_a_muted_time(self):
         for step, times in (("(mute [00:01 00:01.5])", slice(None, 24000)),
                             ("(mute [00:01.5 00:02])", slice(24000, None)),

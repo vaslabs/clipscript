@@ -83,11 +83,14 @@ function louder(track: Track, make: (at: number) => number): Track {
 /** As RAMP in advanced/graph.py. */
 const RAMP = 0.001
 
-/** How much of a change is heard at each sample: 1 during this time, and 0 from RAMP away. */
-function shareOf({ start, end }: Range): (at: number) => number {
+/**
+ * How much of a change is heard at each sample: 1 during this time, and 0 away from it. Half at the
+ * edges, so that two changes in a row don't add up there.
+ */
+function shareOf({ start, end }: Range, atEdges = 0.5): (at: number) => number {
   return (at) => {
     const seconds = at / SAMPLE_RATE
-    return Math.min(1, Math.max(0, 1 + Math.min(seconds - start, end - seconds) / RAMP))
+    return Math.min(1, Math.max(0, atEdges + Math.min(seconds - start, end - seconds) / RAMP))
   }
 }
 
@@ -416,7 +419,8 @@ export function prepareSound(plan: Pick<RenderPlan, 'duration' | 'sound'>, read:
       switch (change.type) {
         case 'mute': {
           const { part } = change
-          const quiet = part && shareOf(part)
+          // Silent up to the edges, so that nothing is heard between two in a row.
+          const quiet = part && shareOf(part, 1)
           track = track && quiet ? louder(track, (at) => 1 - quiet(at)) : null
           break
         }

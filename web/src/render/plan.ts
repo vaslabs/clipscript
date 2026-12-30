@@ -450,7 +450,8 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
         })
         break
       case 'volume':
-        sound.push({ type: 'volume', amount: tidyNumber(effect.amount), ...partOf(effect.range) })
+        if (effect.range && !tidyNumber(effect.amount)) sound.push({ type: 'mute', ...partOf(effect.range) })
+        else sound.push({ type: 'volume', amount: tidyNumber(effect.amount), ...partOf(effect.range) })
         break
       case 'denoise': sound.push({ type: 'denoise', mode: effect.mode }); break
       case 'mute': sound.push({ type: 'mute', ...partOf(effect.range) }); break

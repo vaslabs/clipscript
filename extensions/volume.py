@@ -1,5 +1,5 @@
 """An extension that changes the sound."""
-from advanced.extension import Range, Video, extension, filtered
+from advanced.extension import Range, Video, extension, filtered, videos
 
 
 @extension(
@@ -14,6 +14,8 @@ def volume(call):
     if not 0 <= amount <= 10:
         raise call.error("the volume must be between 0 and 10", call.args[1])
     when = when and call.during(video, call.args[2])
+    if when and not amount:
+        return videos.mute(video, when)
     sound = f"volume={amount}"
     if amount > 1:
         sound += ",alimiter=limit=0.95:level=0:latency=1"

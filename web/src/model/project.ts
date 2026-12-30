@@ -347,8 +347,8 @@ export function finishSpan(clip: Clip, media: readonly Media[]): Range | null {
 const SHORTEST = 0.5
 
 /**
- * A time range made to fit. What is still inside stays where it is. If too little would be left
- * to notice, it moves inside at its old length instead, so nobody's words disappear.
+ * The time of a text made to fit. What is still inside stays where it is. If too little would be
+ * left to notice, it moves inside at its old length instead, so nobody's words disappear.
  */
 function fitRange(range: Range, span: Range): Range {
   const inside = { start: Math.max(range.start, span.start), end: Math.min(range.end, span.end) }
@@ -360,16 +360,22 @@ function fitRange(range: Range, span: Range): Range {
   return { start: floorToMillisecond(start), end: floorToMillisecond(start + kept) }
 }
 
-/** Effects made to fit after their cut or clip changed. */
+/**
+ * Effects made to fit after their cut or clip changed. Only text moves: a mute or a zoom is for
+ * what happens at its time, so it goes when none of that is left.
+ */
 export function fitEffects(effects: Effect[], span: Range | null, length: number): Effect[] {
   if (effects.length > MAX_EFFECTS) throw new EditError(TOO_MANY_EFFECTS)
   if (!span) return effects
   const whole = { start: span.start, end: floorToMillisecond(span.end) }
   // Times first, as those of slow motion decide how long a fade can be.
-  const fitted = effects.map((effect) => {
+  const fitted = effects.flatMap((effect) => {
     if (!('range' in effect && effect.range)) return effect
-    const range = fitRange(effect.range, whole)
-    return range === effect.range ? effect : { ...effect, range }
+    const { start, end } = effect.range
+    const range = effect.type === 'text' ? fitRange(effect.range, whole)
+      : { start: Math.max(start, whole.start), end: Math.min(end, whole.end) }
+    if (range.end <= range.start) return []
+    return range.start === start && range.end === end ? effect : { ...effect, range }
   })
   const lengths = lengthsThrough(clockOf(span, length), fitted)
   return fitted.map((effect, i) => {

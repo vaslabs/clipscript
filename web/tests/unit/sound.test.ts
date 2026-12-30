@@ -245,13 +245,20 @@ test('a mute or volume for a part of the time is exact, and the rest stays as it
 test('it changes over a millisecond, so nothing clicks, and mutes in a row leave no gap', async () => {
   for (const change of [{ type: 'mute', part }, { type: 'volume', amount: 2, part }] satisfies SoundChange[]) {
     const left = await during(change, flat)
-    expect(left[RATE - MOMENT / 2]).toBeCloseTo(change.type === 'mute' ? 0.2 : 0.6, 4)
+    // Halfway, just before a muted time or at the edge of a louder one.
+    expect(change.type === 'mute' ? left[RATE - MOMENT / 2] : left[RATE]).toBeCloseTo(change.type === 'mute' ? 0.2 : 0.6, 4)
     const steepest = left.reduce((most, one, i) => Math.max(most, Math.abs(one - left[Math.max(0, i - 1)]!)), 0)
     expect(steepest).toBeLessThan(0.4 / MOMENT * 1.01)
   }
   const left = await during({ type: 'mute', part: { start: 0, end: 1 } }, flat,
     [{ type: 'mute', part: { start: 1, end: 3 } }])
   expect(peak({ left, right: left })).toBe(0)
+})
+
+test('volumes in a row hardly overlap', async () => {
+  const left = await during({ type: 'volume', amount: 2, part: { start: 0, end: 1 } }, flat,
+    [{ type: 'volume', amount: 2, part: { start: 1, end: 3 } }])
+  expect(peak({ left, right: left })).toBeLessThan(0.91)
 })
 
 test('music after a mute for a part of the time is heard in full', async () => {
