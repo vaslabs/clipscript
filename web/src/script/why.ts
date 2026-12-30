@@ -9,11 +9,20 @@ export function quoted(words: string): string {
   return `“${all.length > LONGEST ? `${all.slice(0, LONGEST - 1).join('').trim()}…` : all.join('')}”`
 }
 
-/** Names the text or cut that needs a change. */
-export function whyNoScript({ parts, finish }: Clip, { message, at }: ScriptProblem): string {
+function effectAt({ parts, finish }: Clip, { partId, effectId }: NonNullable<ScriptProblem['at']>) {
+  return (parts.find((one) => one.id === partId)?.effects ?? finish).find((one) => one.id === effectId)
+}
+
+/** What a problem is about, in a word. */
+export function kindAt(clip: Clip, at: NonNullable<ScriptProblem['at']>): 'text' | 'crop' | 'cut' {
+  return !at.effectId ? 'cut' : effectAt(clip, at)?.type === 'crop' ? 'crop' : 'text'
+}
+
+/** Names the text, crop or cut that needs a change. */
+export function whyNoScript(clip: Clip, { message, at }: ScriptProblem): string {
   if (!at?.effectId) return message
-  const index = parts.findIndex((one) => one.id === at.partId)
-  const effect = (parts[index]?.effects ?? finish).find((one) => one.id === at.effectId)
-  const what = effect?.type === 'text' ? quoted(effect.words) : 'A text'
+  const index = clip.parts.findIndex((one) => one.id === at.partId)
+  const effect = effectAt(clip, at)
+  const what = effect?.type === 'text' ? quoted(effect.words) : effect?.type === 'crop' ? 'The crop' : 'A text'
   return `${what} ${index < 0 ? 'on the whole clip' : `in cut ${index + 1}`}: ${message}.`
 }

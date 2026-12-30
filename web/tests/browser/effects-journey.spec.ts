@@ -180,7 +180,7 @@ test('every effect there is goes through the zip and the command line', async ({
   await plainInput(page)
   await openRecording(page, recording)
   await cut(page, '0001', 2)
-  for (const name of ['Text', 'Slow', 'Zoom', 'Mute', 'Volume', 'Reduce noise', 'Shake', 'Black and white',
+  for (const name of ['Text', 'Slow', 'Zoom', 'Crop', 'Mute', 'Volume', 'Reduce noise', 'Shake', 'Black and white',
     'Old tape']) await add(page, name)
   await row(page, 'Text').locator('.t').click()
   await page.getByRole('textbox', { name: 'Words' }).fill('say "what"; \\ é')

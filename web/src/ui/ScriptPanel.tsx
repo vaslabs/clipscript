@@ -1,5 +1,5 @@
 import type { VNode } from 'preact'
-import { whyNoScript } from '../script/why.ts'
+import { kindAt, whyNoScript } from '../script/why.ts'
 import { scriptOf, showSpot } from './panel.ts'
 import { clip, project, say, selectedIndex } from './studio.ts'
 
@@ -13,7 +13,7 @@ export function ScriptPanel() {
       <div class="box stack">
         <p class="hint">There is no script yet. {whyNoScript(clip.value!, text)}</p>
         <button class="btn" onClick={() => showSpot(id, at)}>
-          Show this {at.effectId ? 'text' : 'cut'}</button>
+          Show this {kindAt(clip.value!, at)}</button>
       </div>
     )
   }

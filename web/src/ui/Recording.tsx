@@ -2,6 +2,8 @@ import { computed, useSignalEffect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import { formatTime } from '../model/time.ts'
 import { ClipPicture } from './ClipPicture.tsx'
+import { CropFrame, seeInClip } from './Crop.tsx'
+import { inRecording as cropsRecording } from './cropping.ts'
 import * as finished from './finished.ts'
 import { rateOf } from './moments.ts'
 import { whatIsWrong } from './kept.ts'
@@ -23,7 +25,7 @@ const { view } = finished
 /** The middle: the recording or the finished clip, with the same controls for both. */
 export function Recording() {
   const place = useRef<HTMLDivElement>(null)
-  useEffect(() => { place.current!.append(video, still) }, [])
+  useEffect(() => { place.current!.prepend(video, still) }, [])
   const inRecording = view.value === 'recording'
   return (
     <section class="stage" aria-label={inRecording ? 'Recording' : 'Finished clip'}>
@@ -35,7 +37,9 @@ export function Recording() {
         </div>
         {inRecording ? <Facts /> : <ClipFacts />}
       </div>
-      <div class="pic" ref={place} hidden={!inRecording} onClick={togglePlay} />
+      <div class="pic" ref={place} hidden={!inRecording} onClick={togglePlay}>
+        {inRecording && cropsRecording.value && <CropFrame />}
+      </div>
       <ClipPicture />
       <Message />
       <div class="bar">
@@ -209,7 +213,7 @@ function Message() {
           <span class={now.bad ? 'warn' : ''}>{now.text}</span>
           {now.see === 'recording' && <button class="link" onClick={showRecording}>Recording</button>}
           {now.see === 'clip' && <button class="link"
-            onClick={() => showClip(true)}>See it in the finished clip</button>}
+            onClick={seeInClip}>See it in the finished clip</button>}
           {now.handed && <button class="link" onClick={now.handed.again}>Download again</button>}
           {now.undo && now.undo === project.value && <button class="link" onClick={undo}>Undo</button>}
         </>

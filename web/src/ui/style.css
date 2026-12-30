@@ -221,8 +221,8 @@ h1:focus, h2:focus { outline: none; }
 
 /* Effects */
 .lbl { font-size: var(--f-s); color: var(--text-2); font-weight: 600; margin: 12px 0 6px; display: block; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips .btn { height: 30px; padding: 0 7px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.chips .btn { height: 30px; padding: 0 6px; }
 .fx { list-style: none; margin: 0 0 8px; padding: 0; }
 .fx li { border: 1px solid var(--line); border-radius: var(--r2); background: var(--bg-2); margin-bottom: 4px; }
 .fx li.open { border-color: var(--accent); }
@@ -261,3 +261,27 @@ input[type=color] { width: 40px; height: 28px; padding: 2px; border: 1px solid v
 .fxbar { position: absolute; height: 16px; z-index: 3; box-sizing: border-box; padding: 0 12px; border-radius: 3px; background: #4b3a75; border: 1px solid #b79bff; color: #fff; font-size: 11px; line-height: 14px; cursor: grab; display: flex; overflow: hidden; touch-action: none; }
 .fxbar .hd { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; background: #b79bff; }
 .fxbar .hd.a { left: 0; } .fxbar .hd.b { right: 0; }
+
+/* A crop. Its frame has the size of the picture, which is in the middle of the room for it. */
+.cropping { position: relative; z-index: 1; width: min(100cqw, 100cqh * var(--across)); aspect-ratio: var(--across); pointer-events: none; touch-action: none; }
+.cropping .shade { position: absolute; inset: 0; overflow: hidden; }
+.cropping .shade i { position: absolute; box-shadow: 0 0 0 100vmax #000000a8; }
+.cropping .part { position: absolute; container-type: size; pointer-events: auto; cursor: move; border: 1px solid #fff; outline-offset: 0; }
+.cropping .part::before { content: ""; position: absolute; inset: 0; box-shadow: 0 0 0 1px #0008 inset; }
+.cropping .part.all { cursor: crosshair; }
+/* Mostly inside, so that they can be held at the edge of the picture. Small frames leave room to move them. */
+.grip { --in: min(20px, 25cqw, 25cqh); position: absolute; width: 24px; height: 24px; }
+.grip.x-1 { left: calc(var(--in) - 24px); } .grip.x1 { right: calc(var(--in) - 24px); }
+.grip.y-1 { top: calc(var(--in) - 24px); } .grip.y1 { bottom: calc(var(--in) - 24px); }
+.grip.x0 { left: calc(50% - 12px); } .grip.y0 { top: calc(50% - 12px); }
+.grip::after { content: ""; position: absolute; width: 10px; height: 10px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px #000a; }
+.grip.x-1::after { right: calc(var(--in) - 5px); } .grip.x1::after { left: calc(var(--in) - 5px); } .grip.x0::after { left: 7px; }
+.grip.y-1::after { bottom: calc(var(--in) - 5px); } .grip.y1::after { top: calc(var(--in) - 5px); } .grip.y0::after { top: 7px; }
+.grip.x-1.y-1, .grip.x1.y1 { cursor: nwse-resize; } .grip.x1.y-1, .grip.x-1.y1 { cursor: nesw-resize; }
+.grip.x0 { cursor: ns-resize; } .grip.y0 { cursor: ew-resize; }
+.seg.shapes { display: grid; grid-template-columns: repeat(3, 1fr); }
+.seg.shapes button { justify-content: center; }
+.quarters { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.quarters input { width: 100%; height: 28px; }
+.hint .link { font-size: inherit; }
+.fx + .hint, div + .hint { margin-top: 8px; }

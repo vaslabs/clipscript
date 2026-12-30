@@ -140,9 +140,11 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(slow 0.5 [00:03 00:05])` | the same, only during this time |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
 | `(zoom 2 :center [00:03 00:05])` | the same, only during this time |
+| `(crop 0.25 0.1 0.5 0.8)` | keeps only a part of the picture: its left, top, width and height, as shares from `0` to `1`. The video gets the shape of that part |
 | `(vertical)` | 9:16 for Reels, filling the screen; `(vertical :left)` keeps the left side, `(vertical :blur)` the whole picture on a blurred background |
 | `(denoise)` | removes hiss and hum; `(denoise :strong)` removes more, but also quiet details; `(denoise :voice)` keeps only voices |
 | `(mute)` | removes the sound so far; put it before `music` to replace the game sound |
+| `(mute [00:03 00:05])` | the same, only during this time |
 | `(music "file" 0.5)` | adds music under the game sound; volume `0` to `1` |
 | `(fade-out 1s)` | ends in black and silence |
 
@@ -157,6 +159,7 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
     (text "Skill issue" [04:05 04:08] :big))
 ```
 
+- **Crop** to drop a taskbar or black bars: `(crop 0 0 1 0.95)` keeps all but the bottom 5%. It is for the whole video, and goes before `vertical` and `text`. To get closer for a moment, use `zoom`.
 - **Times** are the recording's until you `join`. After that they count from the start of the joined video.
 - **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.
 - **Positions** are one word: `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right`.
@@ -178,7 +181,8 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 
 - Each one says what it does, gives an example, and lists the source and licence of anything it uses. Without that, it won't run.
 - `./steps.sh` lists them with the built-in steps.
-- `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud.
+- `volume` is one too: `(volume 2)` makes a faint recording's sound twice as loud. `vhs` makes the picture look like an old video tape.
+- `black-and-white`, `vhs` and `volume` can be for a part of the time, like `zoom`: `(volume 2 [04:03 04:05])`.
 - To try one out, or keep it to yourself, put it in `~/.config/clipscript/extensions/`. Python packages it needs go in a `requirements.txt` there.
 
 ### Helpers

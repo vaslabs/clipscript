@@ -3,12 +3,13 @@ import {
   addClip, addEffect, addPart, changeEffect, EditError, moveEffect, movePart, type Place,
   removeEffect, removePart, retimePart, setShape,
 } from '../../src/model/edit.ts'
+import { cropProblem, sizeBefore } from '../../src/model/picture.ts'
 import {
   ANIMATIONS, type Clip, DENOISE_MODES, type Effect, type EffectType, finishSpan, type Media,
   newClip, newEffect, newPart, newProject, POSITIONS, type Project, TEXT_SIZES,
 } from '../../src/model/project.ts'
 
-const TYPES: EffectType[] = ['slow', 'zoom', 'vertical', 'text', 'music', 'mute', 'denoise',
+const TYPES: EffectType[] = ['slow', 'zoom', 'crop', 'vertical', 'text', 'music', 'mute', 'denoise',
   'fade-out', 'black-and-white', 'logo', 'shake', 'vhs', 'volume']
 const WORDS = ['Skill issue', 'say "what"', 'back\\slash', '; not (a comment', 'two\nlines', 'Très bien!',
   'Ещё раз', '100% [real]', 'Again.', '  ']
@@ -55,6 +56,10 @@ export function randomProject(random: () => number, media: Media[]): Project {
       case 'zoom': {
         const position = pick(POSITIONS)
         return { amount: from(1, 10), position, ...(position.startsWith('top') && { range: undefined }) }
+      }
+      case 'crop': {
+        const [width, height] = [from(0.5, 1), from(0.5, 1)]
+        return { width, height, left: from(0, 1 - width), top: from(0, 1 - height) }
       }
       case 'vertical': return { fit: pick(['blur', ...POSITIONS]) }
       case 'text': return {
@@ -104,9 +109,17 @@ export function randomProject(random: () => number, media: Media[]): Project {
     },
   ]
   project = addPart(project, clipId, anyPart())
+  /** Several crops of a small recording may leave less than the command line takes. */
+  const tooSmall = () => [undefined, ...clip().parts].some((part) => {
+    const where = { clipId, ...(part && { partId: part.id }) }
+    return effectsAt(where).some((one) =>
+      one.type === 'crop' && cropProblem(one, sizeBefore(project, where, one.id)!) !== null)
+  })
   for (let i = 0; i < 14; i++) {
+    const before = project
     try {
       pick(actions)()
+      if (tooSmall()) project = before
     } catch (error) {
       // Refused, as it would be on screen; the project is as it was.
       if (!(error instanceof EditError)) throw error

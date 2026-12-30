@@ -5,6 +5,7 @@ import {
   type Clock, effectRange, exactCuts, floorToMillisecond, frameCounts, joinedLengthOf, lengthsThrough, type Rate,
   scriptTime, tidyNumber,
 } from '../model/time.ts'
+import { cropProblem, cropShares, type Size, sizeBefore, sizesThrough } from '../model/picture.ts'
 import { captionFits, shownWords } from '../render/caption.ts'
 import { missingCharacter } from './characters.ts'
 
@@ -52,11 +53,7 @@ function fileName(media: readonly Media[], id: Id): string {
 export { shownWords }
 
 /** The picture's size, or null if it isn't known yet. */
-type Frame = { width: number; height: number } | null
-
-function frameAfter(frame: Frame, effects: readonly Effect[]): Frame {
-  return effects.some((one) => one.type === 'vertical') ? { width: 1080, height: 1920 } : frame
-}
+type Frame = Size | null
 
 type Text = Extract<Effect, { type: 'text' }>
 /** Effects never change in place, and measuring a hundred long captions again takes a while. */
@@ -89,6 +86,12 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
     case 'zoom': return write(number(effect.amount),
       effect.position !== 'center' && `:${effect.position}`,
       effect.range && effectTimes(effect.range, clock))
+    case 'crop': {
+      const problem = frame && cropProblem(effect, frame)
+      if (problem) throw new ScriptProblem(problem, { ...(partId && { partId }), effectId: effect.id })
+      const { left, top, width, height } = cropShares(effect)
+      return write(...[left, top, width, height].map(number))
+    }
     case 'vertical': return write(effect.fit !== 'center' && `:${effect.fit}`)
     case 'text': {
       const words = shownWords(effect.words)
@@ -112,35 +115,25 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
       effect.position !== 'top-right' && `:${effect.position}`)
     case 'shake': return write(effectTimes(effect.range, clock),
       effect.strength !== 0.03 && number(effect.strength))
-    case 'vhs': return write(effect.strength !== 0.5 && number(effect.strength))
-    case 'volume': return write(number(effect.amount))
+    case 'vhs': return write(effect.strength !== 0.5 && number(effect.strength),
+      effect.range && effectTimes(effect.range, clock))
+    case 'volume':
+      return write(number(effect.amount), effect.range && effectTimes(effect.range, clock))
     case 'mute':
-    case 'black-and-white': return write()
+    case 'black-and-white': return write(effect.range && effectTimes(effect.range, clock))
   }
 }
 
-function frameOf(part: Part, media: readonly Media[]): Frame {
-  const { width, height } = media.find((one) => one.id === part.mediaId)!
-  return width && height ? { width, height } : null
-}
-
-/** The first cut sets the size. */
-function joinedFrame({ parts }: Clip, media: readonly Media[]): Frame {
-  return parts[0] ? frameAfter(frameOf(parts[0], media), parts[0].effects) : null
-}
-
 /** Why the command line would refuse this effect where it is, as a sentence, or null. */
-export function effectTrouble({ clips, media }: Project, place: { clipId: Id; partId?: Id },
+export function effectTrouble(project: Project, place: { clipId: Id; partId?: Id },
   effectId: Id): string | null {
-  const clip = clips.find((one) => one.id === place.clipId)
+  const clip = project.clips.find((one) => one.id === place.clipId)
   const part = clip?.parts.find((one) => one.id === place.partId)
   if (!clip || (place.partId && !part)) return null
-  const effects = part?.effects ?? clip.finish
-  const index = effects.findIndex((one) => one.id === effectId)
-  const effect = effects[index]
-  if (effect?.type !== 'text' || !shownWords(effect.words)) return null
-  const start = part ? frameOf(part, media) : joinedFrame(clip, media)
-  const problem = captionProblem(effect, frameAfter(start, effects.slice(0, index)))
+  const effect = (part?.effects ?? clip.finish).find((one) => one.id === effectId)
+  if (effect?.type !== 'crop' && (effect?.type !== 'text' || !shownWords(effect.words))) return null
+  const size = sizeBefore(project, place, effectId)
+  const problem = effect.type === 'text' ? captionProblem(effect, size) : size && cropProblem(effect, size)
   return problem && `${problem[0]!.toUpperCase()}${problem.slice(1)}.`
 }
 
@@ -149,12 +142,12 @@ function thread(first: string, next: readonly string[], indent: string): string 
   return `(-> ${[first, ...next].join(`\n${indent}    `)})`
 }
 
-function steps(effects: readonly Effect[], media: readonly Media[], frame: Frame, clock: Clock,
-  partId?: Id): string[] {
+function steps(clip: Clip, part: Part | undefined, media: readonly Media[], clock: Clock): string[] {
+  const effects = part?.effects ?? clip.finish
+  const frames = sizesThrough(clip, part, media)
   const lengths = lengthsThrough(clock, effects)
   return effects
-    .map((effect, i) => step(effect, media, frameAfter(frame, effects.slice(0, i)),
-      { ...clock, length: lengths[i]! }, partId))
+    .map((effect, i) => step(effect, media, frames[i]!, { ...clock, length: lengths[i]! }, part?.id))
     .filter((one) => one !== null)
 }
 
@@ -216,7 +209,7 @@ function checkFrames(clip: Clip, media: readonly Media[]): void {
 
 function video(clip: Clip, media: readonly Media[], recordings: readonly Id[]): string {
   const joined = { start: 0, end: joinedLengthOf(clip, media) }
-  const finish = steps(clip.finish, media, joinedFrame(clip, media),
+  const finish = steps(clip, undefined, media,
     { exact: joined, seen: joined, rate: rateOf(clip.parts[0]!, media), length: joined.end })
   // Always joined, so that times in the finish count from 00:00.
   const indent = finish.length ? '      ' : '  '
@@ -224,7 +217,7 @@ function video(clip: Clip, media: readonly Media[], recordings: readonly Id[]): 
   const parts = clip.parts.map((part, i) => {
     const exact = cuts[i]!
     const clock = { exact, seen: part, rate: rateOf(part, media), length: exact.length }
-    const own = steps(part.effects, media, frameOf(part, media), clock, part.id)
+    const own = steps(clip, part, media, clock)
     return indent + thread(`rec-${recordings.indexOf(part.mediaId) + 1}`,
       [`(cut ${range(clock.exact)})`, ...own], indent)
   })

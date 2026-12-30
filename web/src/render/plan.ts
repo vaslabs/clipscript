@@ -14,15 +14,18 @@ import {
   type Clock, effectRange, exactCuts, firstFrameIn, floorToMillisecond, frameCounts, joinedLengthOf,
   type Pace, paceAfter, pacesThrough, type Rate, roundEven, tidyNumber, timescaleOf, watchedAt,
 } from '../model/time.ts'
+import { type Box, cropBox, evenSize, type Size, VERTICAL } from '../model/picture.ts'
 import { shownWords } from '../script/generate.ts'
 
-export type Box = { x: number; y: number; width: number; height: number }
-type Size = { width: number; height: number }
+export type { Box }
 
 /** One thing to do to the picture so far. `width` and `height` are its size afterwards. */
 export type Step =
-  /** Scale this part of the picture to the new size: a zoom, or a crop to a vertical video. */
-  | { type: 'crop'; from: Box } & Size
+  /**
+   * Scale this part of the picture to the new size: a zoom, or a crop to a vertical video. A crop
+   * that people make has their effect's id, and keeps its pixels.
+   */
+  | { type: 'crop'; id?: Id; from: Box } & Size
   /** The whole picture at `front`, over a blurred and darkened enlargement of `back`. */
   | { type: 'blur'; back: Box; front: Box } & Size
   /** The whole picture at `picture`, with black around it. */
@@ -56,10 +59,11 @@ export type PlannedFrame = {
 export type SoundChange =
   /** Stretch it, or only `part` of it, without changing its pitch. All of it then lasts `length`. */
   | { type: 'slow'; factor: number; length: number; part?: Range }
-  | { type: 'mute' }
+  /** With a `part`, only then: `partly` in sound.ts says how it starts and ends. */
+  | { type: 'mute'; part?: Range }
   /** Add this file from its beginning, for at most `length`. */
   | { type: 'music'; mediaId: Id; volume: number; length: number }
-  | { type: 'volume'; amount: number }
+  | { type: 'volume'; amount: number; part?: Range }
   | { type: 'fade-out'; start: number; length: number }
   /** Not possible in the browser. */
   | { type: 'denoise'; mode: DenoiseMode }
@@ -97,7 +101,6 @@ const NOISE = 1e-6
 const MICROSECONDS = 1_000_000
 /** pipeline/join.py moves pictures this many microseconds earlier before matching them to a frame rate. */
 const JOIN_SHIFT = 833
-const VERTICAL = { width: 1080, height: 1920 }
 const SIDEWAYS = 11
 const UPWARDS = 8
 
@@ -168,7 +171,7 @@ function source({ start, end }: Range, media: Media): Stream {
   // The sound may go on for longer than the picture.
   if (media.duration !== undefined) last = Math.min(last, Math.round(media.duration * fps) - 1)
   return {
-    width: media.width, height: media.height, rate, fps, start: first / fps - start,
+    ...evenSize({ width: media.width, height: media.height }), rate, fps, start: first / fps - start,
     count: Math.max(1, last - first + 1), clock: [timescale, 1], ticks: (i) => tick(first + i) - from,
     at: (i) => ({
       part: 0, mediaId: media.id, sourceFrame: first + i, sourceTime: (first + i) / fps, steps: [],
@@ -255,9 +258,13 @@ function zoom(before: Stream, effect: Extract<Effect, { type: 'zoom' }>, clock: 
   const { width, height } = before
   const amount = tidyNumber(effect.amount)
   const from = crop(before, { width: width / amount, height: height / amount }, effect.position)
-  const step: Step = { type: 'crop', from, width, height }
-  if (!effect.range) return change(before, () => step)
-  const { start, count } = framesFor(effect.range, clock, before.fps)
+  return changeDuring(before, { type: 'crop', from, width, height }, effect.range, clock)
+}
+
+/** The same step for every frame, or only for those of a range. */
+function changeDuring(before: Stream, step: Step, range: Range | undefined, clock: PacedClock): Stream {
+  if (!range) return change(before, () => step)
+  const { start, count } = framesFor(range, clock, before.fps)
   return change(counted(before), (i) => i >= start && i < start + count ? step : null)
 }
 
@@ -273,6 +280,12 @@ function framesFor(times: Range, clock: PacedClock, fps: number): { start: numbe
   const frame = (time: number) => roundEven(watchedAt(clock.pace, time) * fps)
   const start = frame(range.start)
   return { start, count: Math.max(1, frame(range.end) - start) }
+}
+
+function cropped(before: Stream, effect: Extract<Effect, { type: 'crop' }>): Stream {
+  const from = cropBox(effect, before)
+  const { width, height } = from
+  return change(before, () => ({ type: 'crop', id: effect.id, from, width, height }), { width, height })
 }
 
 function vertical(stream: Stream, how: 'blur' | Position): Stream {
@@ -292,13 +305,36 @@ function vertical(stream: Stream, how: 'blur' | Position): Stream {
   return change(stream, () => ({ type: 'blur', back, front, width, height }), VERTICAL)
 }
 
-function fit(stream: Stream, { width, height }: Size): Stream {
-  if (stream.width === width && stream.height === height) return stream
+/** The step that fits a picture into another size, or null if it has that size. */
+function fitting(stream: Size, { width, height }: Size): Step | null {
+  if (stream.width === width && stream.height === height) return null
   const picture = centered({
     width: Math.min(width, Math.round(height * stream.width / stream.height)),
     height: Math.min(height, Math.round(width * stream.height / stream.width)),
   }, { width, height })
-  return change(stream, () => ({ type: 'fit', picture, width, height }), { width, height })
+  return { type: 'fit', picture, width, height }
+}
+
+function fit(stream: Stream, size: Size): Stream {
+  const step = fitting(stream, size)
+  return step ? change(stream, () => step, size) : stream
+}
+
+/**
+ * The same clip, but with the picture that this crop gets, of this size, so that a part of it can
+ * be chosen. Cuts without the crop are shown finished.
+ */
+export function beforeCrop(plan: RenderPlan, id: Id, size: Size): RenderPlan {
+  const finished = fitting(plan, size)
+  return {
+    ...plan, width: size.width, height: size.height,
+    frameAt(n) {
+      const frame = plan.frameAt(n)
+      const at = frame.steps.findIndex((step) => step.type === 'crop' && step.id === id)
+      const steps = at < 0 ? [...frame.steps, ...(finished ? [finished] : [])] : frame.steps.slice(0, at)
+      return { ...frame, steps }
+    },
+  }
 }
 
 // Effects that change over time
@@ -363,14 +399,17 @@ function shake(before: Stream, effect: Extract<Effect, { type: 'shake' }>, clock
 /** Does effects in their order to a picture and its sound. */
 function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound: SoundChange[]): Stream {
   let clock: PacedClock = { ...place, pace: pacesThrough(place, [])[0]! }
+  /** An effect's times as watched. */
+  const partOf = (times: Range | undefined): { part?: Range } => {
+    if (!times) return {}
+    const { start, end } = exactly(times, clock)
+    return { part: { start: watchedAt(clock.pace, start), end: watchedAt(clock.pace, end) } }
+  }
   for (const effect of effects) {
     switch (effect.type) {
       case 'slow': {
         const factor = tidyNumber(effect.factor)
-        const range = effect.range && exactly(effect.range, clock)
-        const part = range && {
-          start: watchedAt(clock.pace, range.start), end: watchedAt(clock.pace, range.end),
-        }
+        const { part } = partOf(effect.range)
         const pace = paceAfter(clock.pace, effect, clock)
         clock = { ...clock, pace, length: pace.at(-1)![1] }
         picture = slow(picture, factor, clock.length, part)
@@ -378,6 +417,7 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
         break
       }
       case 'zoom': picture = zoom(picture, effect, clock); break
+      case 'crop': picture = cropped(picture, effect); break
       case 'vertical': picture = vertical(picture, effect.fit); break
       case 'text': picture = text(picture, effect, clock); break
       case 'shake': picture = shake(picture, effect, clock); break
@@ -388,10 +428,12 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
         sound.push({ type: 'fade-out', start, length })
         break
       }
-      case 'black-and-white': picture = change(picture, () => ({ type: 'black-and-white' })); break
+      case 'black-and-white':
+        picture = changeDuring(picture, { type: 'black-and-white' }, effect.range, clock)
+        break
       case 'vhs': {
         const strength = tidyNumber(effect.strength)
-        picture = change(picture, () => ({ type: 'vhs', strength }))
+        picture = changeDuring(picture, { type: 'vhs', strength }, effect.range, clock)
         break
       }
       case 'logo': {
@@ -407,16 +449,24 @@ function apply(picture: Stream, effects: readonly Effect[], place: Clock, sound:
           length: clock.length,
         })
         break
-      case 'volume': sound.push({ type: 'volume', amount: tidyNumber(effect.amount) }); break
+      case 'volume':
+        if (effect.range && !tidyNumber(effect.amount)) sound.push({ type: 'mute', ...partOf(effect.range) })
+        else sound.push({ type: 'volume', amount: tidyNumber(effect.amount), ...partOf(effect.range) })
+        break
       case 'denoise': sound.push({ type: 'denoise', mode: effect.mode }); break
-      case 'mute': sound.push({ type: 'mute' }); break
+      case 'mute': sound.push({ type: 'mute', ...partOf(effect.range) }); break
     }
   }
   return picture
 }
 
+/** Whether nothing of the sound so far is left. */
+export function silences(one: SoundChange): boolean {
+  return one.type === 'mute' && !one.part
+}
+
 function hasSound(before: boolean, changes: readonly SoundChange[]): boolean {
-  return changes.reduce((has, { type }) => type === 'music' || (has && type !== 'mute'), before)
+  return changes.reduce((has, one) => one.type === 'music' || (has && !silences(one)), before)
 }
 
 function join(parts: Stream[], counts: number[]): Stream {

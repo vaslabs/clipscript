@@ -2,7 +2,7 @@
 import type { Clip, Id, Project } from '../model/project.ts'
 import type { SaveCheck, SaveProblem, SaveRequest } from '../render/save.ts'
 import { ScriptProblem } from '../script/generate.ts'
-import { whyNoScript } from '../script/why.ts'
+import { kindAt, whyNoScript } from '../script/why.ts'
 import { type Music, openExtra } from './extras.ts'
 import { whatIsWrong } from './kept.ts'
 import { scriptOf, spotsOf } from './panel.ts'
@@ -68,7 +68,7 @@ export function obstacles(problems: readonly SaveProblem[], from: Project, of: C
       }
       case 'clip': {
         const at = script instanceof ScriptProblem ? script.at : undefined
-        return [{ text, ...(at && { at, link: `Show this ${at.effectId ? 'text' : 'cut'}` }) }]
+        return [{ text, ...(at && { at, link: `Show this ${kindAt(of, at)}` }) }]
       }
       case 'too-long': case 'too-big': case 'picture-encoder': return [{ text, way: 'zip' }]
       default: return [{ text }]

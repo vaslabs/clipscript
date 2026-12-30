@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { cropBox, cropProblem, cropShares } from '../../src/model/picture.ts'
 import type { Effect, Media, Part, Project } from '../../src/model/project.ts'
 import { type PlannedFrame, planClip, type Step } from '../../src/render/plan.ts'
 import { generateScript, ScriptProblem } from '../../src/script/generate.ts'
@@ -216,6 +217,27 @@ test('fades, shakes and timed zooms have the same strength on every frame', asyn
   })).flat()
   expect(problems).toEqual([])
 }, 120_000)
+
+test('crops keep the same pixels, whatever the size and the numbers', async () => {
+  const random = randomNumbers(31)
+  const share = (most: number) => Number((random() * most).toFixed(1 + Math.floor(random() * 6)))
+  const cases = Array.from({ length: 5000 }, () => {
+    const size = { width: 64 + 2 * Math.floor(random() * 2000), height: 64 + 2 * Math.floor(random() * 1200) }
+    const [width, height] = [share(1), share(1)]
+    return { size, ...cropShares({ width, height, left: share(1 - width), top: share(1 - height) }) }
+  })
+  // Halves of a pixel pair, which rounding could take either way.
+  for (let n = 1; n < 160; n += 2)
+    cases.push({ size: { width: 320, height: 320 }, left: 0, top: n / 320, width: (320 - n) / 320, height: (320 - n) / 320 })
+  const { ok, output } = await tool('run-python.sh', [join(import.meta.dirname, 'crops.py')], undefined, JSON.stringify(cases))
+  expect(ok, output).toBe(true)
+  const theirs = JSON.parse(output) as (number[] | null)[]
+  expect(theirs.filter((one) => one !== null).length).toBeGreaterThan(3000)
+  expect(cases.map(({ size, ...crop }) => {
+    const { x, y, width, height } = cropBox(crop, size)
+    return cropProblem(crop, size) ? null : [x, y, width, height]
+  })).toEqual(theirs)
+})
 
 test('50 random clips have the same size, frames, crops and sound', async () => {
   const random = randomNumbers(9)

@@ -1,8 +1,10 @@
 /** The picture of the finished clip. Texts on it can be dragged to one of nine places. */
-import { useSignalEffect } from '@preact/signals'
+import { computed, useSignalEffect } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Effect, Id, Position } from '../model/project.ts'
 import type { Box } from '../render/plan.ts'
+import { CropFrame } from './Crop.tsx'
+import { framed } from './cropping.ts'
 import { GRID } from './Fields.tsx'
 import { canvas, frame, plan, view } from './finished.ts'
 import { framesOf } from './moments.ts'
@@ -21,6 +23,13 @@ function pictureBox(): Box {
 
 const shareOf = ({ clientX, clientY }: MouseEvent, { x, y, width, height }: Box) =>
   ({ x: (clientX - x) / width, y: (clientY - y) / height })
+
+/** Only over the cut that it crops. */
+const cropHere = computed(() => {
+  if (view.value !== 'clip' || !framed.value || !plan.value) return false
+  const { partId } = framed.value.place
+  return !partId || clip.value!.parts[plan.value.frameAt(Math.min(frame.value, plan.value.frameCount - 1)).part]?.id === partId
+})
 
 /** Small texts are hard to hit, so a little around them counts too. */
 const AROUND = 0.015
@@ -140,6 +149,7 @@ export function ClipPicture() {
         focusRow.value = null
         typeInto.value = text.id
       }}>
+      {cropHere.value && <CropFrame />}
       {drag && <Targets {...drag} within={place.current!.getBoundingClientRect()} />}
     </div>
   )

@@ -1,3 +1,4 @@
+import { WHOLE_PICTURE } from './picture.ts'
 import {
   clockOf, cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
   lengthsThrough, type Pace, pacesThrough, partLength, type Rate, tidyNumber, timeAt, watchedAt,
@@ -43,18 +44,20 @@ export type DenoiseMode = 'gentle' | 'strong' | 'voice'
 export type Effect = { id: Id } & (
   | { type: 'slow'; factor: number; range?: Range }
   | { type: 'zoom'; amount: number; position: Position; range?: Range }
+  /** The part to keep, as shares of the picture. */
+  | { type: 'crop'; left: number; top: number; width: number; height: number }
   | { type: 'vertical'; fit: 'blur' | Position }
   | { type: 'text'; words: string; range?: Range; position: Position
       animation: Animation; size: TextSize; color: string }
   | { type: 'music'; mediaId: Id; volume: number }
-  | { type: 'mute' }
+  | { type: 'mute'; range?: Range }
   | { type: 'denoise'; mode: DenoiseMode }
   | { type: 'fade-out'; length: number }
-  | { type: 'black-and-white' }
+  | { type: 'black-and-white'; range?: Range }
   | { type: 'logo'; mediaId: Id; size: number; position: Position }
   | { type: 'shake'; range: Range; strength: number }
-  | { type: 'vhs'; strength: number }
-  | { type: 'volume'; amount: number })
+  | { type: 'vhs'; strength: number; range?: Range }
+  | { type: 'volume'; amount: number; range?: Range })
 export type EffectType = Effect['type']
 
 export const POSITIONS: readonly Position[] = ['center', 'top', 'bottom', 'left', 'right',
@@ -158,6 +161,7 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
   switch (type) {
     case 'slow': return { id, type, factor: 0.5, ...fromNow() }
     case 'zoom': return { id, type, amount: 2, position: 'center', ...fromNow() }
+    case 'crop': return { id, type, ...WHOLE_PICTURE }
     case 'vertical': return { id, type, fit: 'center' }
     case 'text': return {
       id, type, words: '',
@@ -165,21 +169,21 @@ export function newEffect(type: EffectType, context: EffectContext): Effect {
       position: 'bottom', animation: 'pop', size: 'default', color: '#ffffff',
     }
     case 'music': return { id, type, mediaId: file('Choose a music file first.'), volume: 0.5 }
-    case 'mute': return { id, type }
+    case 'mute': return { id, type, ...fromNow() }
     case 'denoise': return { id, type, mode: 'gentle' }
     case 'fade-out': {
       const length = floorToMillisecond(context.length ?? span.end - span.start)
       return { id, type, length: length > 0 ? Math.min(1, length) : 1 }
     }
-    case 'black-and-white': return { id, type }
+    case 'black-and-white': return { id, type, ...fromNow() }
     case 'logo': return {
       id, type, mediaId: file('Choose a picture first.'), size: 0.15, position: 'top-right',
     }
     case 'shake': return {
       id, type, range: lasting(at ?? span.start, SHAKE_SECONDS), strength: 0.03,
     }
-    case 'vhs': return { id, type, strength: 0.5 }
-    case 'volume': return { id, type, amount: 2 }
+    case 'vhs': return { id, type, strength: 0.5, ...fromNow() }
+    case 'volume': return { id, type, amount: 2, ...fromNow() }
   }
 }
 
@@ -293,6 +297,12 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
         || between(effect.factor, 0.1, 0.99, 'Slow motion')
     case 'zoom':
       return effect.range && rangeProblem(effect.range, span) || between(effect.amount, 1, 10, 'Zoom')
+    case 'crop': {
+      const { left, top, width, height } = effect
+      return [left, top, width, height].map((one) => between(one, 0, 1, 'Crop')).find(Boolean)
+        // Sums of such numbers may be a hair too big.
+        ?? (Math.max(left + width, top + height) > 1 + 1e-9 ? 'A crop can\'t go past the edge of the picture.' : null)
+    }
     case 'text':
       if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(effect.color))
         return 'The color must be a code such as #ffd400.'
@@ -316,8 +326,12 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
       return between(effect.size, 0.01, 1, 'The size of a logo')
     case 'shake':
       return rangeProblem(effect.range, span) ?? between(effect.strength, 0.005, 0.1, 'Shake')
-    case 'vhs': return between(effect.strength, 0, 1, 'VHS')
-    case 'volume': return between(effect.amount, 0, 10, 'Volume')
+    case 'vhs':
+      return effect.range && rangeProblem(effect.range, span) || between(effect.strength, 0, 1, 'VHS')
+    case 'volume':
+      return effect.range && rangeProblem(effect.range, span) || between(effect.amount, 0, 10, 'Volume')
+    case 'mute':
+    case 'black-and-white': return effect.range ? rangeProblem(effect.range, span) : null
     default: return null
   }
 }
@@ -333,8 +347,8 @@ export function finishSpan(clip: Clip, media: readonly Media[]): Range | null {
 const SHORTEST = 0.5
 
 /**
- * A time range made to fit. What is still inside stays where it is. If too little would be left
- * to notice, it moves inside at its old length instead, so nobody's words disappear.
+ * The time of a text made to fit. What is still inside stays where it is. If too little would be
+ * left to notice, it moves inside at its old length instead, so nobody's words disappear.
  */
 function fitRange(range: Range, span: Range): Range {
   const inside = { start: Math.max(range.start, span.start), end: Math.min(range.end, span.end) }
@@ -346,16 +360,22 @@ function fitRange(range: Range, span: Range): Range {
   return { start: floorToMillisecond(start), end: floorToMillisecond(start + kept) }
 }
 
-/** Effects made to fit after their cut or clip changed. */
+/**
+ * Effects made to fit after their cut or clip changed. Only text moves: a mute or a zoom is for
+ * what happens at its time, so it goes when none of that is left.
+ */
 export function fitEffects(effects: Effect[], span: Range | null, length: number): Effect[] {
   if (effects.length > MAX_EFFECTS) throw new EditError(TOO_MANY_EFFECTS)
   if (!span) return effects
   const whole = { start: span.start, end: floorToMillisecond(span.end) }
   // Times first, as those of slow motion decide how long a fade can be.
-  const fitted = effects.map((effect) => {
+  const fitted = effects.flatMap((effect) => {
     if (!('range' in effect && effect.range)) return effect
-    const range = fitRange(effect.range, whole)
-    return range === effect.range ? effect : { ...effect, range }
+    const { start, end } = effect.range
+    const range = effect.type === 'text' ? fitRange(effect.range, whole)
+      : { start: Math.max(start, whole.start), end: Math.min(end, whole.end) }
+    if (range.end <= range.start) return []
+    return range.start === start && range.end === end ? effect : { ...effect, range }
   })
   const lengths = lengthsThrough(clockOf(span, length), fitted)
   return fitted.map((effect, i) => {
@@ -445,20 +465,20 @@ function readEffect(value: unknown, read: Reader): Effect {
   const from = read.fields(value)
   const id = read.id(from)
   const type = from.type as EffectType
+  const when = () => from.range === undefined ? {} : { range: read.range(from.range) }
   switch (type) {
-    case 'slow': return {
-      id, type, factor: read.number(from, 'factor'),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
-    }
+    case 'slow': return { id, type, factor: read.number(from, 'factor'), ...when() }
     case 'zoom': return {
       id, type, amount: read.number(from, 'amount'),
-      position: read.choice(from, 'position', POSITIONS),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+      position: read.choice(from, 'position', POSITIONS), ...when(),
+    }
+    case 'crop': return {
+      id, type, left: read.number(from, 'left'), top: read.number(from, 'top'),
+      width: read.number(from, 'width'), height: read.number(from, 'height'),
     }
     case 'vertical': return { id, type, fit: read.choice(from, 'fit', ['blur', ...POSITIONS]) }
     case 'text': return {
-      id, type, words: read.text(from, 'words'),
-      ...(from.range === undefined ? {} : { range: read.range(from.range) }),
+      id, type, words: read.text(from, 'words'), ...when(),
       position: read.choice(from, 'position', POSITIONS),
       animation: read.choice(from, 'animation', ANIMATIONS),
       size: read.choice(from, 'size', TEXT_SIZES), color: read.text(from, 'color'),
@@ -466,10 +486,10 @@ function readEffect(value: unknown, read: Reader): Effect {
     case 'music': return {
       id, type, mediaId: read.id(from, 'mediaId'), volume: read.number(from, 'volume'),
     }
-    case 'mute': return { id, type }
+    case 'mute': return { id, type, ...when() }
     case 'denoise': return { id, type, mode: read.choice(from, 'mode', DENOISE_MODES) }
     case 'fade-out': return { id, type, length: read.number(from, 'length') }
-    case 'black-and-white': return { id, type }
+    case 'black-and-white': return { id, type, ...when() }
     case 'logo': return {
       id, type, mediaId: read.id(from, 'mediaId'), size: read.number(from, 'size'),
       position: read.choice(from, 'position', POSITIONS),
@@ -477,8 +497,8 @@ function readEffect(value: unknown, read: Reader): Effect {
     case 'shake': return {
       id, type, range: read.range(from.range), strength: read.number(from, 'strength'),
     }
-    case 'vhs': return { id, type, strength: read.number(from, 'strength') }
-    case 'volume': return { id, type, amount: read.number(from, 'amount') }
+    case 'vhs': return { id, type, strength: read.number(from, 'strength'), ...when() }
+    case 'volume': return { id, type, amount: read.number(from, 'amount'), ...when() }
     default: return read.fail('The effect is unknown.')
   }
 }

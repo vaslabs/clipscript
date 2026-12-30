@@ -7,6 +7,7 @@ import { effectTrouble } from '../script/generate.ts'
 import {
   add, addWithFile, bringBack, chosenPlace, effectsIn, fix, focusRow, move, openEffect, remove, reshape,
 } from './panel.ts'
+import { OtherShapes } from './Crop.tsx'
 import { Choice, Fields } from './Fields.tsx'
 import { cameByMouse, focusOn, focusRowOf } from './focus.ts'
 import { Icon } from './icons.tsx'
@@ -24,6 +25,7 @@ export function Effects() {
       {!readOnly.value && <Buttons key={place.partId} inCut={place.partId !== undefined} />}
       {!readOnly.value && place.partId && <WholeButtons clipId={place.clipId} />}
       {effects.length > 0 && <List key={place.partId ?? place.clipId} place={place} effects={effects} />}
+      <OtherShapes />
     </div>
   )
 }
@@ -159,8 +161,7 @@ function Row({ place, effects, index, moveBy }: {
   const note = `${effect.id}-note`
   const what = summary(effect as never, now.media)
   // Text usually lasts as long as the cut or clip, or has times that its words would hide.
-  const range = effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow'
-    ? effect.range : undefined
+  const range = effect.type !== 'shake' && 'range' in effect ? effect.range : undefined
   const [from, to] = range ? [formatTime(range.start), formatTime(range.end)] : []
   const incomplete = problem !== null || effect.type === 'text' && !effect.words.trim()
   return (
@@ -223,7 +224,8 @@ function Row({ place, effects, index, moveBy }: {
           {trouble && <span class="wrong">{trouble} </span>}
           {warning?.text}
           {warning?.fix && !readOnly.value && <> <button class="link"
-            onClick={() => fix(place, effect, warning.fix)}>Fix the order</button></>}
+            onClick={() => fix(place, effect, warning.fix)}>{
+              warning.fix === 'vertical' ? 'Make it vertical again' : 'Fix the order'}</button></>}
         </p>
       )}
       {open && <Fields effect={effect} place={place} />}
@@ -253,6 +255,7 @@ export function WholeClip({ of }: { of: Clip }) {
           <Choice label="Shape" value={shape} choose={(to) => reshape(to as 'vertical' | 'original')}
             options={[{ value: 'original', label: 'Original' }, { value: 'vertical', label: 'Vertical' }]} />
           {shape === 'mixed' && <span class="dim small"> Set per cut</span>}
+          {shape === 'cropped' && <span class="dim small"> Cropped</span>}
         </div>
       </div>
       {shape === 'vertical' && (

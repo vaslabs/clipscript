@@ -8,6 +8,7 @@ import {
 } from '../model/steps.ts'
 import { formatTime } from '../model/time.ts'
 import { effectTrouble } from '../script/generate.ts'
+import { CropFields } from './Crop.tsx'
 import { letGo } from './focus.ts'
 import { changeFile, giveTimes, moveEdge, set, typeInto } from './panel.ts'
 import { finishedTime, project, readOnly, selectedIndex } from './studio.ts'
@@ -38,6 +39,7 @@ function One({ field, ...rest }: Props) {
     case 'range': return <Times {...rest} field={field} />
     case 'color': return <Colors {...rest} field={field} />
     case 'file': return <FileName {...rest} field={field} />
+    case 'crop': return <CropFields effect={rest.effect} />
     case 'list': return <List {...rest} field={field} />
     case 'position': return <Chosen {...rest} field={field} />
     case 'choice': return <Chosen {...rest} field={field} />
@@ -47,7 +49,7 @@ function One({ field, ...rest }: Props) {
 const inFinished = (at: number) => lengthText(finishedTime(selectedIndex.value, at))
 
 /** A name, a control, and below it the reason if the last value can't be used. */
-function Line({ id, label, problem, under, children }: {
+export function Line({ id, label, problem, under, children }: {
   id: string; label: string; problem?: string | null; under?: ComponentChildren
   children: ComponentChildren
 }) {
@@ -195,9 +197,10 @@ function TimeBox({ at, label, attributes, problem, apply }: {
 /** One of a few. Arrow keys move and choose, as in every group of this kind. */
 export function Choice({ label, options, value, look = 'seg', choose }: {
   label: string; options: readonly (Option & { color?: string })[]; value: string | undefined
-  look?: 'seg' | 'pos' | 'colors'; choose: (value: string) => void
+  look?: 'seg' | 'shapes' | 'pos' | 'colors'; choose: (value: string) => void
 }) {
   const group = useRef<HTMLDivElement>(null)
+  const inWords = look === 'seg' || look === 'shapes'
   const at = options.findIndex((one) => one.value === value)
   const onKeyDown = (event: KeyboardEvent) => {
     const across = { ArrowLeft: -1, ArrowRight: 1 }[event.key] ?? 0
@@ -216,12 +219,12 @@ export function Choice({ label, options, value, look = 'seg', choose }: {
     group.current!.querySelectorAll('button')[to]!.focus()
   }
   return (
-    <div ref={group} class={look} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+    <div ref={group} class={look === 'shapes' ? 'seg shapes' : look} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
       {options.map((one, i) => (
         <button key={one.value} role="radio" aria-checked={i === at} disabled={readOnly.value}
           tabIndex={i === Math.max(0, at) ? 0 : -1} style={one.color && { background: one.color }}
-          {...(look !== 'seg' && { 'aria-label': one.label, title: one.label })}
-          onClick={() => { if (i !== at) choose(one.value) }}>{look === 'seg' && one.label}</button>
+          {...(!inWords && { 'aria-label': one.label, title: one.label })}
+          onClick={() => { if (i !== at) choose(one.value) }}>{inWords && one.label}</button>
       ))}
     </div>
   )

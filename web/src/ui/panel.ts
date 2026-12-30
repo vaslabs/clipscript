@@ -2,12 +2,13 @@
 import { batch, signal } from '@preact/signals'
 import {
   addEffect, addMedia, changeEffect, type EffectChanges, effectContext, EditError, mediaNamed,
-  moveEffect, type Place, removeEffect, sortEffects, updateMedia,
+  moveEffect, type Place, removeEffect, sortEffects, updateMedia, verticalAgain,
 } from '../model/edit.ts'
 import {
   type Clip, type Effect, type EffectType, type Id, type Media, newEffect, newId, type Position, type Project,
   type Range,
 } from '../model/project.ts'
+import { cropsOfVertical, isCropping } from '../model/picture.ts'
 import { bestPlace, stepOf, type Warning } from '../model/steps.ts'
 import { floorToMillisecond, formatTime, watchedAt } from '../model/time.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../script/generate.ts'
@@ -61,8 +62,12 @@ function momentIn(place: Place): { at: number; moved: boolean } {
 /** These change nothing that can be seen. */
 const SOUND = new Set<EffectType>(['denoise', 'volume', 'mute', 'music'])
 
-/** These last from this moment to the end of a cut. */
-const LASTING = new Set<EffectType>(['zoom', 'slow'])
+/**
+ * These last from this moment to the end of a cut. On the whole clip, the first of its kind is
+ * for all of it.
+ */
+const LASTING = new Set<EffectType>(['zoom', 'slow', 'black-and-white', 'vhs', 'mute', 'volume'])
+const timesOf = (effect: Effect) => 'range' in effect ? effect.range : undefined
 
 /** `fromNow`: text starts at this moment. Otherwise it lasts as long as the clip. */
 export function add(type: EffectType, place = chosenPlace(), file?: Media,
@@ -71,11 +76,15 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
   leaveCut()
   const { name, once } = stepOf(type)
   const effects = effectsIn(clip.value!, place)
-  const timed = type === 'shake' || LASTING.has(type) || type === 'text' && fromNow
+  const kin = effects.filter((one) => one.type === type)
+  const timed = type === 'shake' || type === 'text' && fromNow
+    || LASTING.has(type) && (place.partId !== undefined || kin.some(timesOf))
   const { at, moved } = momentIn(place)
   // Several of these can follow each other.
-  const there = once && effects.find((one) => one.type === type
-    && !(LASTING.has(type) && 'range' in one && one.range && (at < one.range.start || at >= one.range.end)))
+  const there = once && kin.find((one) => {
+    const range = timesOf(one)
+    return !range || at >= range.start && at < range.end
+  })
   if (there) {
     batch(() => {
       selected.value = place.partId ?? WHOLE
@@ -101,12 +110,15 @@ export function add(type: EffectType, place = chosenPlace(), file?: Media,
     if (type === 'text') typeInto.value = id
     const where = place.partId ? 'cut' : 'clip'
     const added = effectsIn(clip.value!, place).find((one) => one.id === id)
-    sayChanged(LASTING.has(type) ? added && 'range' in added && added.range
-      ? `${name} added from ${formatTime(added.range.start)} to ${formatTime(added.range.end)}.`
+    const range = added && timesOf(added)
+    sayChanged(LASTING.has(type) ? range
+      ? `${name} added from ${formatTime(range.start)} to ${formatTime(range.end)}.`
       : `${name} added to the whole ${where}.`
-      : timed && moved ? `${name} added at the start of the ${where}.` : `${name} added.`,
+      : timed && moved ? `${name} added at the start of the ${where}.`
+        : type === 'crop' ? 'Crop added. Drag over the part to keep.' : `${name} added.`,
       before, place.partId)
-    if (finished.view.value === 'recording' && !SOUND.has(type)) note.value = { ...note.value!, see: 'clip' }
+    // The frame of a crop is on the picture already.
+    if (finished.view.value === 'recording' && !SOUND.has(type) && type !== 'crop') note.value = { ...note.value!, see: 'clip' }
   })
 }
 
@@ -285,7 +297,7 @@ export function set(place: Place, id: Id, key: string, value: unknown): string |
   return problem
 }
 
-/** A part of the time, from this moment on, instead of all of it. Zoom and slow motion then last to the end. */
+/** A part of the time, from this moment on, instead of all of it. All but text then last to the end. */
 export function giveTimes(place: Place, id: Id): string | null {
   const { at } = momentIn(place)
   const context = effectContext(project.value!, place, { at })
@@ -352,12 +364,21 @@ const SHAPED: Record<Shaping, string> = {
   center: 'Every cut now fills the screen.', blur: 'Every cut now shows the whole picture.',
 }
 
+/** What a change of the shape did to crops, or nothing. */
+function croppedNow(to: Shaping, before: Clip, after: Clip): string {
+  if (before.finish.some(isCropping) && !after.finish.some(isCropping)) return ' Each now has the crop too.'
+  const { parts, finish } = before
+  const wasVertical = parts.some(({ effects }) => effects.some(({ type }) => type === 'vertical'))
+  return to === 'original' && (cropsOfVertical(finish, wasVertical) || parts.some(({ effects }) => cropsOfVertical(effects)))
+    ? ' The crop may now keep another part, so look at it.' : ''
+}
+
 export function reshape(to: Shaping): void {
   const [from, before] = [project.value!, clip.value!]
   if (!edit((now) => shaped(now, before.id, to))) return
   const lost = clip.value!.parts.findIndex(({ id }) =>
-    troubleIn(project.value!, clip.value!, id) && !troubleIn(from, before, id))
-  say(SHAPED[to] + lostSides(before, clip.value!)
+    troubleIn(project.value!, clip.value!, id) === 'text' && !troubleIn(from, before, id))
+  say(SHAPED[to] + croppedNow(to, before, clip.value!) + lostSides(before, clip.value!)
     + (lost < 0 ? '' : ` A text in cut ${lost + 1} no longer fits.`), { undo: true })
 }
 
@@ -365,17 +386,19 @@ export function fix(place: Place, effect: Effect, how: Warning['fix']): void {
   if (how === 'shape' && effect.type === 'vertical') {
     if (edit((from) => shaped(from, place.clipId, 'vertical')))
       say('Vertical is now in every cut, before its text.', { undo: true })
+  } else if (how === 'vertical') {
+    if (edit((from) => verticalAgain(from, place))) say('Vertical again, after the crop.', { undo: true })
   } else if (edit((from) => sortEffects(from, place))) say('Order fixed.', { undo: true })
 }
 
 
 // Problems
 
-/** True if a text in a cut, or on the whole clip, would stop the script. */
-export function troubleIn(from: Project, of: Clip, partId?: Id): boolean {
+/** What would stop the script in a cut, or on the whole clip, or null. */
+export function troubleIn(from: Project, of: Clip, partId?: Id): 'text' | 'crop' | null {
   const place = { clipId: of.id, ...(partId && { partId }) }
-  return effectsIn(of, place).some((one) =>
-    one.type === 'text' && effectTrouble(from, place, one.id) !== null)
+  const found = effectsIn(of, place).find((one) => effectTrouble(from, place, one.id) !== null)
+  return found ? found.type === 'crop' ? 'crop' : 'text' : null
 }
 
 /** The script of a clip, or why there is none. */

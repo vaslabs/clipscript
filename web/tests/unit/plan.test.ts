@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Effect, Media, Part } from '../../src/model/project.ts'
-import { planClip, type RenderPlan, type Step } from '../../src/render/plan.ts'
+import { beforeCrop, planClip, type RenderPlan, type Step } from '../../src/render/plan.ts'
+import { heardIn } from '../../src/render/save.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
 const slower: Media = { ...match, id: 'slower', name: 'slower.mkv', fps: [30, 1] }
@@ -120,6 +121,38 @@ test('steps keep their order, each with the size of the picture it gets', () => 
   ])
 })
 
+const crop: Effect = { id: 'k', type: 'crop', left: 0.25, top: 0.1, width: 0.5, height: 0.8 }
+
+test('a crop keeps its pixels and gives the video its shape', () => {
+  const made = plan([part('a', 1, 2, [crop, { id: 'z', type: 'zoom', amount: 2, position: 'right' }]), part('b', 1, 2)])
+  expect(made).toMatchObject({ width: 960, height: 864 })
+  expect(made.frameAt(0).steps).toEqual([
+    { type: 'crop', id: 'k', from: { x: 480, y: 108, width: 960, height: 864 }, width: 960, height: 864 },
+    { type: 'crop', from: { x: 480, y: 216, width: 480, height: 432 }, width: 960, height: 864 }])
+  expect(step(made, 60, 'fit')!.picture).toEqual({ x: 0, y: 162, width: 960, height: 540 })
+})
+
+test('an odd recording is used without its last row and column', () => {
+  const odd: Media = { ...match, id: 'odd', name: 'odd.mkv', width: 321, height: 181 }
+  const made = plan([{ ...part('a', 1, 2, [crop]), mediaId: 'odd' }], [], [odd])
+  expect(step(made, 0, 'crop')!.from).toEqual({ x: 80, y: 18, width: 160, height: 144 })
+  expect(plan([{ ...part('a', 1, 2), mediaId: 'odd' }], [], [odd])).toMatchObject({ width: 320, height: 180 })
+})
+
+test('while its part is chosen, a crop and what comes after it are left out', () => {
+  const zoom: Effect = { id: 'z', type: 'zoom', amount: 2, position: 'right' }
+  const made = plan([part('a', 1, 2), part('b', 1, 2, [zoom, crop, text('t', 'Hi')])], [text('u', 'Ho')])
+  const before = beforeCrop(made, 'k', { width: 1920, height: 1080 })
+  expect(before).toMatchObject({ width: 1920, height: 1080, frameCount: 120 })
+  expect(before.frameAt(60).steps.map(({ type }) => type)).toEqual(['crop'])
+  expect(before.frameAt(60).steps[0]).not.toHaveProperty('id')
+  expect(before.frameAt(0).steps.map(({ type }) => type)).toEqual(['text'])
+  const tall = plan([part('a', 1, 2, [{ id: 'v', type: 'vertical', fit: 'center' }]), part('b', 1, 2, [crop])])
+  const wide = beforeCrop(tall, 'k', { width: 1920, height: 1080 })
+  expect(wide.frameAt(0).steps.at(-1)).toMatchObject({ type: 'fit', width: 1920, height: 1080 })
+  expect(wide.frameAt(60).steps).toEqual([])
+})
+
 test('a vertical video over its own blur', () => {
   const made = plan([part('a', 1, 2, [{ id: 'v', type: 'vertical', fit: 'blur' }])])
   expect(made.frameAt(0).steps).toEqual([{
@@ -160,6 +193,30 @@ test('looks and logos', () => {
     { type: 'logo', mediaId: 'badge', size: 0.15, position: 'top-right', width: 1920, height: 1080 }])
 })
 
+test('looks for a part of the time are on the frames of a zoom', () => {
+  const range = { start: 1.31, end: 1.77 }
+  const slow: Effect = { id: 's', type: 'slow', factor: 0.5, range: { start: 1.2, end: 1.5 } }
+  for (const before of [[], [slow]]) {
+    const frames = (effect: Effect, type: Step['type']) => {
+      const made = plan([part('a', 1, 2, [...before, effect]), part('b', 3, 4)])
+      return Array.from({ length: made.frameCount }, (_, n) => step(made, n, type) ? [n] : []).flat()
+    }
+    const zoomed = frames({ id: 'z', type: 'zoom', amount: 2, position: 'top', range }, 'crop')
+    expect(zoomed.length).toBeGreaterThan(20)
+    expect(frames({ id: 'b', type: 'black-and-white', range }, 'black-and-white')).toEqual(zoomed)
+    expect(frames({ id: 'v', type: 'vhs', strength: 0.5, range }, 'vhs')).toEqual(zoomed)
+  }
+})
+
+test('sound that changes for a part of the time, after slow motion', () => {
+  const range = { start: 2, end: 3 }
+  const { sound } = plan([part('a', 1, 5, [{ id: 's', type: 'slow', factor: 0.5 },
+    { id: 'm', type: 'mute', range }, { id: 'v', type: 'volume', amount: 3, range }])])
+  const played = { start: 2, end: 4 }
+  expect(sound.parts[0]!.changes).toEqual([{ type: 'slow', factor: 0.5, length: 8 },
+    { type: 'mute', part: played }, { type: 'volume', amount: 3, part: played }])
+})
+
 test('the sound of the golden example', () => {
   const { sound } = planClip(goal(), 'goal')
   expect(sound).toEqual({
@@ -182,9 +239,22 @@ test('mute removes only the sound so far', () => {
   expect(plan([part('a', 1, 2, [mute, music])]).sound).toMatchObject({ hasSound: true })
   expect(plan([part('a', 1, 2, [music, mute])]).sound).toMatchObject({ hasSound: false })
   expect(plan([part('a', 1, 2, [mute]), part('b', 1, 2)]).sound).toMatchObject({ hasSound: true })
+  const partly: Effect = { ...mute, range: { start: 1, end: 1.5 } }
   const silent: Media = { ...match, hasAudio: false }
+  expect(plan([part('a', 1, 2, [partly])]).sound).toMatchObject({ hasSound: true })
+  expect(plan([part('a', 1, 2, [music, partly])], [], [silent, track]).sound).toMatchObject({ hasSound: true })
+  expect(plan([part('a', 1, 2, [partly])], [], [silent]).sound).toMatchObject({ hasSound: false })
   const made = plan([part('a', 1, 2, [{ id: 'v', type: 'volume', amount: 2 }])], [], [silent]).sound
   expect(made).toMatchObject({ hasSound: false, parts: [{ mediaId: null }] })
+})
+
+const heard = (...finish: Effect[]) => [...heardIn(plan([part('a', 1, 2)], finish).sound)]
+
+test('a recording or song is needed unless all of it is muted', () => {
+  const music: Effect = { id: 'm', type: 'music', mediaId: 'track', volume: 1 }
+  expect(heard(music, { id: 'q', type: 'mute' })).toEqual([])
+  expect(heard({ id: 'q', type: 'mute' }, music)).toEqual(['track'])
+  expect(heard(music, { id: 'q', type: 'mute', range: { start: 0, end: 0.9 } })).toEqual(['match', 'track'])
 })
 
 test('frames outside the clip, and clips without cuts, are refused', () => {

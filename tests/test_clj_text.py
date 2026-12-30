@@ -117,6 +117,26 @@ class TextVideo(unittest.TestCase):
             for x, y in zip(a, b):
                 self.assertAlmostEqual(x, y, delta=1)
 
+    def test_text_adds_no_frame_to_a_joined_video(self):
+        # Together 60.4 frames, of which the join keeps 60; and 45.4 after the cuts.
+        join = "(join (cut rec [00:00 00:01]) (cut rec [00:04 00:05.0133]))"
+        for steps, count in (
+                ('(text "Hi")', 60),
+                ('(text "Hi" [00:01 00:02.0133])', 60),
+                ('(text "Hi" [00:00 00:01])', 60),
+                ('(text "Hi") (text "Ho" :top)', 60),
+                ('(zoom 2) (vertical) (fade-out) (text "Hi")', 60),
+                ('(cut [00:00.5 00:02.0133]) (text "Hi")', 45),
+                ('(cut [00:00 00:01.0133]) (text "Hi")', 30)):
+            with self.subTest(steps):
+                plain = self.made(f"(-> {join} {steps.split('(text')[0]})")
+                self.assertEqual(len(plain), count)
+                self.assertEqual(len(self.made(f"(-> {join} {steps})")), count)
+
+    def test_text_on_a_slowed_join_keeps_its_length(self):
+        join = "(-> (join (cut rec [00:00 00:01]) (cut rec [00:04 00:05.0133])) (slow 0.5)"
+        self.assertEqual(len(self.made(f'{join} (text "Hi"))')), len(self.made(f"{join})")))
+
     def test_many_captions_do_not_hang(self):
         parts = "\n".join(f'(-> rec (cut [00:0{i % 5} 00:0{i % 5 + 1}]) (text "Part {i}"))'
                           for i in range(20))

@@ -42,6 +42,9 @@ const music = (mediaId: string, volume: number): Effect => ({ id: `m${mediaId}`,
 const mute: Effect = { id: 'q', type: 'mute' }
 const slow = (factor: number): Effect => ({ id: 's', type: 'slow', factor })
 const volume = (amount: number): Effect => ({ id: 'v', type: 'volume', amount })
+const partMute = (start: number, end: number): Effect => ({ ...mute, range: { start, end } } as Effect)
+const partVolume = (amount: number, start: number, end: number): Effect =>
+  ({ ...volume(amount), range: { start, end } } as Effect)
 const fade: Effect = { id: 'f', type: 'fade-out', length: 1.5 }
 
 // Not here: a mono cut joined with a stereo one. Then the command line makes the mono cut 3 dB
@@ -59,6 +62,13 @@ const cases: Case[] = [
   { name: 'mute-music', parts: [cut('stereo', 1, 4)], finish: [mute, music('wav', 0.5)] },
   { name: 'part-music', parts: [cut('stereo', 1, 4, [mute, music('mp3', 0.4)]), cut('stereo', 1, 2)] },
   { name: 'volume', parts: [cut('stereo', 1, 4, [volume(0.4)]), cut('stereo', 1, 4, [volume(5)])] },
+  { name: 'part-mute', parts: [cut('stereo', 1, 4, [partMute(2.013, 3.127)]), cut('mono', 1, 3, [partMute(1, 1.7)])] },
+  { name: 'part-volume', parts: [cut('stereo', 1, 4, [partVolume(0.3, 1.52, 2.11), partVolume(5, 2.607, 3.4)])] },
+  { name: 'slow-part-mute', parts: [cut('stereo', 1, 4, [{ ...slow(0.5), range: { start: 1.5, end: 2 } } as Effect,
+    partMute(2.5, 3), partVolume(3, 3.2, 3.8)])] },
+  { name: 'part-mute-music', parts: [cut('stereo', 1, 4)],
+    finish: [partMute(0.5, 1.8), music('wav', 0.5), { ...partMute(2.1, 2.6), id: 'r' } as Effect] },
+  { name: 'part-mute-silent', parts: [cut('silent', 1, 3, [partMute(2, 3), partVolume(3, 1, 2)]), cut('stereo', 1, 2)] },
   { name: 'fade', parts: [cut('stereo', 1, 4)], finish: [music('wav', 0.5), fade] },
 ]
 

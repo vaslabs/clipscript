@@ -80,6 +80,40 @@ function louder(track: Track, make: (at: number) => number): Track {
   }
 }
 
+/** As RAMP in advanced/graph.py. */
+const RAMP = 0.001
+
+/**
+ * How much of a change is heard at each sample: 1 during this time, and 0 away from it. Half at the
+ * edges, so that two changes in a row don't add up there.
+ */
+function shareOf({ start, end }: Range, atEdges = 0.5): (at: number) => number {
+  return (at) => {
+    const seconds = at / SAMPLE_RATE
+    return Math.min(1, Math.max(0, atEdges + Math.min(seconds - start, end - seconds) / RAMP))
+  }
+}
+
+/** The track, changed only for a part of the time. What is before and after can't influence that. */
+function partly(track: Track, part: Range, change: (track: Track) => Track): Track {
+  const share = shareOf(part)
+  const changed = change(louder(track, (at) => share(at) > 0 ? 1 : 0))
+  const [first, last] = [samples(part.start - RAMP) - 1, samples(part.end + RAMP) + 1]
+  return {
+    ...track,
+    async read(from, to) {
+      if (to <= first || from >= last) return track.read(from, to)
+      const [before, after] = await Promise.all([track.read(from, to), changed.read(from, to)])
+      for (let i = 0; i < to - from; i++) {
+        const by = share(from + i)
+        before.left[i]! += (after.left[i]! - before.left[i]!) * by
+        before.right[i]! += (after.right[i]! - before.right[i]!) * by
+      }
+      return before
+    },
+  }
+}
+
 // Reading files
 
 const PIECE = 4 * SAMPLE_RATE
@@ -383,7 +417,13 @@ export function prepareSound(plan: Pick<RenderPlan, 'duration' | 'sound'>, read:
   function apply(track: Track | null, changes: readonly SoundChange[]): Track | null {
     for (const change of changes) {
       switch (change.type) {
-        case 'mute': track = null; break
+        case 'mute': {
+          const { part } = change
+          // Silent up to the edges, so that nothing is heard between two in a row.
+          const quiet = part && shareOf(part, 1)
+          track = track && quiet ? louder(track, (at) => 1 - quiet(at)) : null
+          break
+        }
         case 'music': {
           const { mediaId, volume, length } = change
           const music = louder(file(mediaId, 0, length, read, pieces), () => volume)
@@ -396,9 +436,10 @@ export function prepareSound(plan: Pick<RenderPlan, 'duration' | 'sound'>, read:
           break
         }
         case 'volume': {
-          const { amount } = change
-          track &&= louder(track, () => amount)
-          if (amount > 1) track &&= limited(track, VOLUME_LIMIT)
+          const { amount, part } = change
+          const turned = (one: Track) => amount > 1 ? limited(louder(one, () => amount), VOLUME_LIMIT)
+            : louder(one, () => amount)
+          track &&= part ? partly(track, part, turned) : turned(track)
           break
         }
         case 'fade-out': {

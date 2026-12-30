@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import {
-  addClip, addEffect, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
+  addClip, addEffect, cropAlike, cropAll, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
   movePart, removeClip, removeEffect, removeMedia, removePart, renameClip, renameProject,
-  retimePart, setShape, updateMedia,
+  retimePart, setShape, sortEffects, updateMedia, verticalAgain,
 } from '../../src/model/edit.ts'
+import { planClip } from '../../src/render/plan.ts'
 import { History } from '../../src/model/history.ts'
 import {
-  type Effect, MAX_PARTS, newClip, newEffect, newPart, parseProject, type Project,
+  type Effect, MAX_EFFECTS, MAX_PARTS, type Media, newClip, newEffect, newPart, parseProject, type Project,
 } from '../../src/model/project.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
@@ -94,6 +95,18 @@ describe('text when a cut is trimmed', () => {
     expect(words(retimePart(goal(), 'goal', 'p1', { end: 1874 })).range)
       .toEqual({ start: 1873, end: 1874 })
   })
+  test('other effects go with the time they were for, instead of moving to another', () => {
+    const effects: Effect[] = [
+      { id: 'gone', type: 'mute', range: { start: 5, end: 6 } },
+      { id: 'edge', type: 'zoom', amount: 2, position: 'center', range: { start: 4, end: 5 } },
+      { id: 'short', type: 'volume', amount: 0, range: { start: 3.8, end: 5.5 } },
+      { id: 'whole', type: 'mute' },
+    ]
+    const project = projectWith([{ id: 'c', name: 'C', parts: [part('p', 0, 6, effects)], finish: [] }])
+    expect(retimePart(project, 'c', 'p', { end: 4 }).clips[0]!.parts[0]!.effects).toEqual([
+      { ...effects[2], range: { start: 3.8, end: 4 } }, effects[3]])
+  })
+
   test('text that would vanish moves inside at its full length', () => {
     expect(words(retimePart(goal(), 'goal', 'p1', { end: 1872 })).range)
       .toEqual({ start: 1870.5, end: 1872 })
@@ -213,6 +226,162 @@ const vertical = (id: string, fit: string) => ({ id, type: 'vertical', fit }) as
 const clipWith = (...lists: Effect[][]) => projectWith([{
   id: 'goal', name: 'Goal', finish: [], parts: lists.map((list, i) => part(`q${i}`, 1, 5, list)),
 }])
+
+test('every cut gets the same crop, in place of its own and before what comes later', () => {
+  const part1 = { left: 0.1, top: 0, width: 0.5, height: 1 }
+  const crop = (id: string, left: number): Effect => ({ id, type: 'crop', ...part1, left })
+  const zoom: Effect = { id: 'z', type: 'zoom', amount: 2, position: 'center' }
+  const project = projectWith([{ id: 'c', name: 'C', finish: [], parts: [part('p', 1, 5, [crop('a', 0.1)]),
+    part('q', 1, 5, [{ id: 's', type: 'slow', factor: 0.5 }, zoom, text('t', 'Hi')]),
+    part('r', 1, 5, [crop('b', 0.3), crop('d', 0.4)])] }])
+  const next = cropAll(project, 'c', part1)
+  const lists = next.clips[0]!.parts.map(({ effects }) => effects)
+  expect(lists.map((all) => all.map(({ type }) => type))).toEqual([['crop'], ['slow', 'crop', 'zoom', 'text'], ['crop']])
+  for (const all of lists) expect(all.find(({ type }) => type === 'crop')).toMatchObject(part1)
+  expect(parseProject(next)).toEqual(next)
+  expect(cropAll(next, 'c', part1)).toBe(next)
+})
+
+const twoCuts = (one: Effect[], other: Effect[], width = 1920) => projectWith([{ id: 'c', name: 'C', finish: [],
+  parts: [part('p', 1, 5, one), { ...part('q', 1, 5, other), mediaId: 'other' }] }],
+[match, { ...match, id: 'other', name: 'other.mkv', width }])
+const widths = (project: Project | null) => project?.clips[0]!.parts.map(({ effects }) =>
+  effects.flatMap((one) => one.type === 'crop' ? [one.width] : []))
+
+test('the same crop for all is offered only if it helps, and never loses a real one', () => {
+  const whole = { left: 0, top: 0, width: 1, height: 1 }
+  const crop = (id: string, more: object = {}): Effect => ({ id, type: 'crop', ...whole, ...more })
+  const table = { width: 0.3333 }
+  // The one just added to the chosen cut still keeps everything.
+  expect(widths(cropAlike(twoCuts([crop('a', table)], [crop('b')]), 'c', 'q'))).toEqual([[0.3333], [0.3333]])
+  expect(widths(cropAlike(twoCuts([crop('a', table)], [crop('b', { width: 0.5 })]), 'c', 'q'))).toEqual([[0.5], [0.5]])
+  expect(widths(cropAlike(twoCuts([crop('a', table)], []), 'c'))).toEqual([[0.3333], [0.3333]])
+  // Alike already, or it wouldn't help.
+  expect(cropAlike(twoCuts([crop('a', table)], [crop('b', table)]), 'c', 'p')).toBeNull()
+  expect(cropAlike(twoCuts([crop('a')], []), 'c', 'p')).toBeNull()
+  expect(cropAlike(twoCuts([crop('a', table)], [crop('b', table)], 1440), 'c', 'p')).toBeNull()
+  expect(cropAlike(twoCuts([crop('a', table), vertical('v', 'center')], []), 'c', 'p')).toBeNull()
+  expect(cropAlike(twoCuts([vertical('v', 'center'), crop('a', table)], [vertical('w', 'center')]), 'c', 'p')).toBeNull()
+  // One of two crops in a cut is only half of what it keeps.
+  expect(cropAlike(twoCuts([crop('a', table), crop('d', { height: 0.5 })], []), 'c', 'p')).toBeNull()
+})
+
+test('a crop is kept as the script has it', () => {
+  const project = addEffect(goal(), p1, newEffect('crop', { span: { start: 0, end: 1 } }))
+  const { id } = project.clips[0]!.parts[0]!.effects.at(-1)!
+  const next = changeEffect(project, p1, id, { left: 1 / 3, width: 2 / 3 })
+  expect(next.clips[0]!.parts[0]!.effects.at(-1)).toEqual({ id, type: 'crop', left: 0.333333, top: 0, width: 0.666667, height: 1 })
+  expect(() => changeEffect(project, p1, id, { width: 1.2 })).toThrow(EditError)
+})
+
+const cutsAnd = (lists: Effect[][], after: Effect[], media?: Media[]) => projectWith([{ id: 'goal', name: 'Goal', finish: after,
+  parts: lists.map((list, i) => ({ ...part(`q${i}`, 1, 5, list), mediaId: i && media ? 'other' : 'match' })) }], media)
+const withOther = (width: number, height: number): Media[] => [match, { ...match, id: 'other', name: 'other.mkv', width, height }]
+const typesIn = (project: Project) => [...project.clips[0]!.parts.map(({ effects }) => effects),
+  project.clips[0]!.finish].map((all) => all.map(({ type }) => type))
+const shownIn = (project: Project) => {
+  const plan = planClip(project, 'goal')
+  return { size: [plan.width, plan.height], first: plan.frameAt(0).steps, last: plan.frameAt(plan.frameCount - 1).steps }
+}
+
+describe('a crop of the whole clip, and then vertical', () => {
+  const table = { left: 0, top: 0, width: 0.3333, height: 0.96 }
+  const crop = (id: string, more: object = {}): Effect => ({ id, type: 'crop', ...table, ...more })
+  const zoom: Effect = { id: 'z', type: 'zoom', amount: 2, position: 'right' }
+  const slow: Effect = { id: 's', type: 'slow', factor: 0.5 }
+
+  test('keeps the cropped part and makes that vertical, in one undo step', () => {
+    const before = cutsAnd([[], [slow, zoom, text('t', 'Hi')]], [crop('c'), text('u', 'Ho')])
+    const history = new History(before)
+    const next = setShape(before, 'goal', 'center')
+    history.push(next)
+    expect(typesIn(next)).toEqual([['crop', 'vertical'], ['slow', 'zoom', 'crop', 'vertical', 'text'], ['text']])
+    expect(parseProject(next)).toEqual(next)
+    const { size, first } = shownIn(next)
+    expect(size).toEqual([1080, 1920])
+    expect(first[0]).toMatchObject({ type: 'crop', from: { x: 0, y: 0, width: 640, height: 1036 } })
+    expect(setShape(next, 'goal', 'center')).toBe(next)
+    expect(history.undo()).toBe(before)
+  })
+  test('gives the same picture again with Original, and vertical once more', () => {
+    const wide = setShape(setShape(cutsAnd([[], []], [crop('c')]), 'goal', 'blur'), 'goal', null)
+    expect(typesIn(wide)).toEqual([['crop'], ['crop'], []])
+    expect(shownIn(wide).size).toEqual([640, 1036])
+    expect(typesIn(setShape(wide, 'goal', 'blur'))).toEqual([['crop', 'vertical'], ['crop', 'vertical'], []])
+  })
+  test('a new cut gets the crop that all others have', () => {
+    const project = setShape(cutsAnd([[], [zoom]], [crop('c')]), 'goal', 'center')
+    // After a zoom, the same numbers would be another part.
+    expect(typesIn(addPart(project, 'goal', newPart('match', 1, 2)))[2]).toEqual(['vertical'])
+    const alike = setShape(cutsAnd([[], []], [crop('c')]), 'goal', 'center')
+    const next = addPart(alike, 'goal', newPart('match', 1, 2))
+    expect(typesIn(next)[2]).toEqual(['crop', 'vertical'])
+    expect(parseProject(next)).toEqual(next)
+    expect(typesIn(addPart(cutsAnd([[crop('a')], []], []), 'goal', newPart('match', 1, 2)))[2]).toEqual([])
+    expect(typesIn(addPart(cutsAnd([[crop('a')], [crop('b', { left: 0.1 })]], []), 'goal', newPart('match', 1, 2)))[2]).toEqual([])
+    expect(typesIn(addPart(alike, 'goal', part('own', 1, 2, [crop('x', { left: 0.5 })])))[2]).toEqual(['crop', 'vertical'])
+  })
+  test('a new cut does without a crop that would leave too little of it', () => {
+    const project = cutsAnd([[crop('a', { width: 0.1 })]], [], withOther(320, 180))
+    expect(typesIn(addPart(project, 'goal', newPart('other', 1, 2)))[1]).toEqual([])
+    expect(typesIn(addPart(project, 'goal', newPart('match', 1, 2)))[1]).toEqual(['crop'])
+  })
+  test('cuts that are full do not take it', () => {
+    const full: Effect[] = Array.from({ length: MAX_EFFECTS - 1 }, (_, i) => ({ id: `v${i}`, type: 'volume', amount: 1 }))
+    const next = setShape(cutsAnd([full], [crop('c')]), 'goal', 'center')
+    expect(typesIn(next)[1]).toEqual(['crop', 'vertical'])
+    expect(parseProject(next)).toEqual(next)
+  })
+  test('of another size but the same shape, cuts take it too', () => {
+    expect(typesIn(setShape(cutsAnd([[], []], [crop('c')], withOther(1280, 720)), 'goal', 'center')))
+      .toEqual([['crop', 'vertical'], ['crop', 'vertical'], []])
+  })
+  test.each<[string, Project]>([
+    ['cuts of other shapes', cutsAnd([[], []], [crop('c')], withOther(1440, 1080))],
+    ['a cut with a crop of its own', cutsAnd([[crop('a')], []], [crop('c')])],
+    ['too little left in a small recording', cutsAnd([[], []], [crop('c', { width: 0.1 })], withOther(320, 180))],
+    ['a zoom before it', cutsAnd([[], []], [zoom, crop('c')])],
+    ['a text before it', cutsAnd([[], []], [text('t', 'Hi'), crop('c')])],
+    ['cuts that are vertical already', cutsAnd([[vertical('v', 'center')], [vertical('w', 'left')]], [crop('c')])],
+    ['one vertical cut', cutsAnd([[], [vertical('w', 'left')]], [crop('c')])],
+  ])('if the cuts cannot take it, vertical comes after it: %s', (_, project) => {
+    const before = shownIn(project)
+    const next = setShape(project, 'goal', 'blur')
+    expect(typesIn(next)).toEqual([...typesIn(project).slice(0, -1), [...typesIn(project).at(-1)!, 'vertical']])
+    const { size, first, last } = shownIn(next)
+    expect(size).toEqual([1080, 1920])
+    // All that was there is still done, and then it is made vertical.
+    expect(first.slice(0, before.first.length)).toEqual(before.first)
+    expect(last.slice(0, before.last.length)).toEqual(before.last)
+    expect(setShape(next, 'goal', 'blur')).toBe(next)
+    expect(typesIn(setShape(next, 'goal', 'center'))).toEqual(typesIn(next))
+    expect(setShape(next, 'goal', null).clips[0]!.parts.flatMap(({ effects }) => effects).some(({ type }) => type === 'vertical')).toBe(false)
+  })
+  test('a cut with that order stays as it is, and is made vertical after it', () => {
+    const project = cutsAnd([[vertical('v', 'left'), crop('a'), text('t', 'Hi')]], [])
+    const next = setShape(project, 'goal', 'center')
+    expect(typesIn(next)[0]).toEqual(['vertical', 'crop', 'vertical', 'text'])
+    expect(shownIn(next).size).toEqual([1080, 1920])
+    // Sorting may not put the crop on another picture.
+    expect(typesIn(sortEffects(cutsAnd([[vertical('v', 'left'), crop('a'), text('t', 'Hi'), vertical('w', 'left')]], []),
+      { clipId: 'goal', partId: 'q0' }))[0]).toEqual(['vertical', 'crop', 'vertical', 'text'])
+  })
+  test('a cut with its crop after text is not made vertical before that crop', () => {
+    expect(typesIn(setShape(cutsAnd([[text('t', 'Hi'), crop('a')]], []), 'goal', 'center'))[0]).toEqual(['text', 'crop', 'vertical'])
+  })
+  test('one that keeps the whole picture is left alone', () => {
+    const whole = { left: 0, top: 0, width: 1, height: 1 }
+    expect(typesIn(setShape(cutsAnd([[]], [crop('c', whole)]), 'goal', 'center'))).toEqual([['vertical'], ['crop']])
+  })
+  test('can be put right where the crop is', () => {
+    const project = cutsAnd([[vertical('v', 'blur')]], [crop('c'), text('t', 'Hi')])
+    const next = verticalAgain(project, { clipId: 'goal' })
+    expect(typesIn(next)).toEqual([['vertical'], ['crop', 'vertical', 'text']])
+    expect(next.clips[0]!.finish[1]).toMatchObject({ fit: 'blur' })
+    const inCut = verticalAgain(cutsAnd([[vertical('v', 'left'), crop('a')]], []), { clipId: 'goal', partId: 'q0' })
+    expect(typesIn(inCut)[0]).toEqual(['vertical', 'crop', 'vertical'])
+  })
+})
 
 describe('the shape of a clip', () => {
   const slow: Effect = { id: 's', type: 'slow', factor: 0.5 }

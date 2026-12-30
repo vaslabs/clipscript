@@ -12,7 +12,7 @@ import {
 import { Recording } from '../media/source.ts'
 import type { Id, Project } from '../model/project.ts'
 import type { Problem } from './draw.ts'
-import { planClip, type RenderPlan, type SoundPlan } from './plan.ts'
+import { planClip, type RenderPlan, silences, type SoundPlan } from './plan.ts'
 import { recordingsIn } from './preview.ts'
 import type { FromWorker, PictureJob, ToWorker } from './save.worker.ts'
 import SaveWorker from './save.worker.ts?worker&inline'
@@ -153,7 +153,7 @@ export function heardIn({ parts, changes }: SoundPlan): Set<Id> {
 
 function heardAfter(heard: Id[], changes: SoundPlan['changes']): Id[] {
   for (const change of changes) {
-    if (change.type === 'mute') heard = []
+    if (silences(change)) heard = []
     else if (change.type === 'music') heard = [...heard, change.mediaId]
   }
   return heard

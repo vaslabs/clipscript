@@ -8,10 +8,11 @@
  */
 import {
   type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
-  finishSpan, fitEffects, type Id, lengthened, MAX_PARTS, type Media, mediaProblem, newId,
+  finishSpan, fitEffects, type Id, lengthened, MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId,
   type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
-import { inBestOrder } from './steps.ts'
+import { cropsDiffer, cropShares, cropsOfVertical, cutsCanTake, isCropping, shapeAfter } from './picture.ts'
+import { bestPlace, inBestOrder } from './steps.ts'
 import {
   clockOf, cutLength, floorToMillisecond, joinedLengthOf, lengthsThrough, pacesThrough, slowedPace,
 } from './time.ts'
@@ -102,15 +103,17 @@ function refitted(part: Part, media: readonly Media[]): Part {
 
 /**
  * Adds a cut from `newPart`, at the end or before the one at `at`. It gets the shape of the
- * clip's last cut, unless it has its own.
+ * clip's last cut and the crop that all cuts have, unless it has its own.
  */
 export function addPart(project: Project, clipId: Id, part: Part, at?: number): Project {
   const clip = need(project.clips, clipId, 'clip')
   if (clip.parts.length >= MAX_PARTS)
     throw new EditError(TOO_MANY_PARTS)
   const last = clip.parts.at(-1)?.effects.find(isVertical)
-  const shaped = last && !part.effects.some(isVertical)
-    ? { ...part, effects: withShape(part.effects, last.fit) } : part
+  const crops = sharedCrops(clip)
+  const cropped = part.effects.some(isCrop) || !cutsCanTake({ ...clip, parts: [part] }, crops, project.media)
+    ? part.effects : part.effects.toSpliced(bestPlace(part.effects, 'crop'), 0, ...copied(crops))
+  const shaped = { ...part, effects: last && !part.effects.some(isVertical) ? withShape(cropped, last.fit) : cropped }
   const tidy = tidyPart(shaped, project.media)
   return withClip(project, { ...clip, parts: inserted(clip.parts, tidy, at) })
 }
@@ -148,8 +151,13 @@ function isVertical(effect: Effect): effect is Vertical {
   return effect.type === 'vertical'
 }
 
-/** The effects with exactly one `vertical`, or none if `fit` is null. */
+/**
+ * The effects with exactly one `vertical`, or none if `fit` is null. A crop of a vertical picture
+ * stays as it is, with what comes before it, and is made vertical again.
+ */
 function withShape(effects: Effect[], fit: Vertical['fit'] | null): Effect[] {
+  const kept = fit === null ? 0 : cropsOfVertical(effects)
+  if (kept) return shapedFrom(effects, kept, fit)
   const old = effects.find(isVertical)
   const rest: Effect[] = effects.filter((one) => !isVertical(one))
   if (fit === null) return old ? rest : effects
@@ -160,18 +168,67 @@ function withShape(effects: Effect[], fit: Vertical['fit'] | null): Effect[] {
     return effects.filter((one) => one === old || !isVertical(one))
       .map((one) => one === old ? vertical : one)
   }
-  const before = rest.findIndex((one) => AFTER_VERTICAL.includes(one.type))
-  return inserted(rest, vertical, before < 0 ? rest.length : before)
+  return inserted(rest, vertical, Math.max(placeForVertical(rest), rest.findLastIndex(isCropping) + 1))
+}
+
+function shapedFrom(effects: Effect[], from: number, fit: Vertical['fit'] | null): Effect[] {
+  const old = effects.slice(from)
+  const next = withShape(old, fit)
+  return next === old ? effects : [...effects.slice(0, from), ...next]
+}
+
+function placeForVertical(effects: readonly Effect[]): number {
+  const before = effects.findIndex((one) => AFTER_VERTICAL.includes(one.type))
+  return before < 0 ? effects.length : before
+}
+
+// These change where things are, so a crop after them keeps something else than one before them.
+const MOVES: readonly EffectType[] = ['zoom', 'vertical', 'shake']
+/** And these would be cut by a crop after them. */
+const CUT_BY_CROP: readonly EffectType[] = [...MOVES, 'vhs', 'logo', 'text']
+
+/** The clip with its crops in every cut, or null if the cuts wouldn't keep the same part. */
+function withCropsInCuts(clip: Clip, media: readonly Media[]): Clip | null {
+  const crops = clip.finish.filter(isCropping)
+  const before = clip.finish.slice(0, clip.finish.findLastIndex(isCropping))
+  if (before.some(({ type }) => CUT_BY_CROP.includes(type)) || clip.parts.some((part) => part.effects.some(isVertical)
+        || part.effects.length + crops.length >= MAX_EFFECTS)
+      || !cutsCanTake(clip, crops, media)) return null
+  const parts = clip.parts.map((part) => {
+    const after = part.effects.findLastIndex((one) => one.type === 'zoom' || isCropping(one)) + 1
+    return { ...part, effects: part.effects.toSpliced(Math.max(placeForVertical(part.effects), after), 0, ...copied(crops)) }
+  })
+  return { ...clip, parts, finish: clip.finish.filter((one) => !isCropping(one)) }
+}
+
+const copied = (crops: readonly Crop[]) => crops.map((one) => ({ ...one, id: newId() }))
+
+/** The crops that all cuts have, or none if one keeps another part. */
+function sharedCrops({ parts }: Clip): Crop[] {
+  const lists = parts.map(({ effects }) => effects.slice(0, effects.findLastIndex(isCropping) + 1))
+  if (lists.some((list) => list.some(({ type }) => MOVES.includes(type)))) return []
+  const crops = lists.map((list) => list.filter(isCropping))
+  const same = crops.every((all) => all.length === crops[0]!.length
+    && all.every((one, i) => sameValues({ ...one, id: '' }, { ...crops[0]![i]!, id: '' })))
+  return same ? crops[0] ?? [] : []
 }
 
 /**
  * Makes every cut vertical, or gives them all their own shape back with null. It belongs to
  * cuts because one for the whole clip would shrink the text inside them, so it replaces that.
+ * Crops of the whole clip go into the cuts with it, as they would keep another part of a vertical
+ * picture. If the cuts can't take them, vertical comes after them instead.
  * A clip without cuts stays as it is.
  */
 export function setShape(project: Project, clipId: Id, fit: Vertical['fit'] | null): Project {
   const clip = need(project.clips, clipId, 'clip')
   if (!clip.parts.length) return project
+  if (fit !== null && clip.finish.some(isCropping)) {
+    const next = withCropsInCuts(clip, project.media)
+    if (next) return setShape(withClip(project, next), clipId, fit)
+    const finish = shapedFrom(clip.finish, clip.finish.findLastIndex(isCropping) + 1, fit)
+    return finish === clip.finish ? project : withClip(project, { ...clip, finish })
+  }
   const parts = clip.parts.map((part) => {
     const effects = withShape(part.effects, fit)
     return effects === part.effects ? part : { ...part, effects }
@@ -179,6 +236,45 @@ export function setShape(project: Project, clipId: Id, fit: Vertical['fit'] | nu
   const finish = withShape(clip.finish, null)
   if (finish === clip.finish && parts.every((part, i) => part === clip.parts[i])) return project
   return withClip(project, { ...clip, parts, finish })
+}
+
+/** Makes the picture vertical again after the last crop of a place, as it was before that. */
+export function verticalAgain(project: Project, place: Place): Project {
+  const { effects, put } = effectsAt(project, place)
+  const first = place.partId === undefined ? need(project.clips, place.clipId, 'clip').parts[0]?.effects ?? [] : []
+  const at = effects.findLastIndex(isCropping) + 1
+  const was = shapeAfter(effects.slice(0, at), shapeAfter(first))
+  const next = was ? shapedFrom(effects, at, was.fit) : effects
+  return next === effects ? project : put(next)
+}
+
+type Crop = Extract<Effect, { type: 'crop' }>
+const isCrop = (effect: Effect): effect is Crop => effect.type === 'crop'
+
+/** Gives every cut the same crop, which takes the place of its own. */
+export function cropAll(project: Project, clipId: Id, { left, top, width, height }: Omit<Crop, 'id' | 'type'>): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const parts = clip.parts.map((part) => {
+    const old = part.effects.filter(isCrop)
+    const crop: Crop = { id: old[0]?.id ?? newId(), type: 'crop', left, top, width, height }
+    if (old.length === 1 && sameValues(old[0]!, crop)) return part
+    if (old.length === 1) return { ...part, effects: replaced<Effect>(part.effects, crop) }
+    const rest = part.effects.filter((one) => !isCrop(one))
+    return { ...part, effects: inserted<Effect>(rest, crop, bestPlace(rest, 'crop')) }
+  })
+  return parts.every((part, i) => part === clip.parts[i]) ? project : withClip(project, { ...clip, parts })
+}
+
+/** Every cut cropped as the chosen one is, or else the first that is, or null if that gives no equal shapes. */
+export function cropAlike(project: Project, clipId: Id, partId?: Id): Project | null {
+  const clip = need(project.clips, clipId, 'clip')
+  if (!cropsDiffer(clip, project.media)) return null
+  const lists = [...clip.parts.filter(({ id }) => id === partId), ...clip.parts]
+    .map(({ effects }) => effects.filter(isCropping))
+  const crops = lists.find((list) => list.length)
+  if (crops?.length !== 1) return null
+  const next = cropAll(project, clipId, crops[0]!)
+  return cropsDiffer(need(next.clips, clipId, 'clip'), next.media) ? null : next
 }
 
 // Effects
@@ -221,6 +317,7 @@ function tidyEffect(effect: Effect): Effect {
     const { start, end } = effect.range
     return { ...effect, range: { start: floorToMillisecond(start), end: floorToMillisecond(end) } }
   }
+  if (effect.type === 'crop') return { ...effect, ...cropShares(effect) }
   return effect.type === 'fade-out'
     ? { ...effect, length: floorToMillisecond(effect.length) } : effect
 }
@@ -257,9 +354,8 @@ export function changeEffect(project: Project, place: Place, effectId: Id,
   const { effects, span, length, put } = effectsAt(project, place)
   const old = need(effects, effectId, 'effect')
   const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
-  if ((effect.type === 'text' || effect.type === 'zoom' || effect.type === 'slow')
-    && effect.range === undefined) delete effect.range
   if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
+  if (effect.type !== 'shake' && 'range' in effect && effect.range === undefined) delete effect.range
   const tidy = tidyEffect(effect)
   if (sameValues(tidy, old)) return project
   const next = replaced(effects, tidy)

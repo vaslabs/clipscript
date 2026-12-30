@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Effect, Project } from '../../src/model/project.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../../src/script/generate.ts'
+import { whyNoScript } from '../../src/script/why.ts'
 import { goal, match, part, projectWith, text, track } from './samples.ts'
 
 test('the example in the plan, exactly', () => {
@@ -66,9 +67,17 @@ test('everything else is written', () => {
     { id: 'i', type: 'logo', mediaId: 'badge', size: 0.2, position: 'center' },
     { id: 'j', type: 'shake', range: { start: 1, end: 2 }, strength: 0.1 },
     { id: 'k', type: 'vhs', strength: 0 },
+    { id: 'l', type: 'vhs', strength: 0.5, range: { start: 1, end: 2 } },
+    { id: 'm', type: 'vhs', strength: 0.7, range: { start: 1, end: 2 } },
+    { id: 'n', type: 'black-and-white', range: { start: 1, end: 2 } },
+    { id: 'o', type: 'mute', range: { start: 1, end: 2 } },
+    { id: 'p', type: 'volume', amount: 2, range: { start: 1, end: 2 } },
+    { id: 'q', type: 'crop', left: 0.25, top: 0.1, width: 1 / 3, height: 0.8 },
   )).toEqual(['(zoom 1.25 :top-left [00:01 00:02])', '(vertical :left)', '(text "Hi" :top :none :small "#00ff00")',
     '(denoise :voice)', '(fade-out 0.5s)', '(logo "badge.png" 0.2 :center)',
-    '(shake [00:01 00:02] 0.1)', '(vhs 0)'])
+    '(shake [00:01 00:02] 0.1)', '(vhs 0)', '(vhs [00:01 00:02])', '(vhs 0.7 [00:01 00:02])',
+    '(black-and-white [00:01 00:02])', '(mute [00:01 00:02])', '(volume 2 [00:01 00:02])',
+    '(crop 0.25 0.1 0.333333 0.8)'])
 })
 
 test('numbers have no exponents', () => {
@@ -148,6 +157,22 @@ test('a caption that cannot be shown says which effect it is', () => {
 /** What is wrong with the caption `t` in a cut with these effects. */
 const troubleWith = (...effects: Effect[]) => effectTrouble(projectWith([{ id: 'c', name: 'C',
   parts: [part('p', 1, 5, effects)], finish: [] }]), { clipId: 'c', partId: 'p' }, 't')
+
+const crop = (id: string, width: number, height: number): Effect =>
+  ({ id, type: 'crop', left: 0, top: 0, width, height })
+
+test('a crop that leaves too little is refused, and one before a text makes less room for it', () => {
+  const small = projectWith([{ id: 'c', name: 'C', finish: [], parts: [
+    part('p', 1, 5, [crop('a', 0.25, 0.25), crop('b', 0.1, 1)])] }])
+  expect(problemOf(small)?.message).toBe('only 48×270 pixels are left, and it has to be at least 64×64')
+  expect(problemOf(small)?.at).toEqual({ partId: 'p', effectId: 'b' })
+  expect(whyNoScript(small.clips[0]!, problemOf(small)!)).toMatch(/^The crop in cut 1: only 48×270 pixels/)
+  expect(effectTrouble(small, { clipId: 'c', partId: 'p' }, 'a')).toBeNull()
+  expect(effectTrouble(small, { clipId: 'c', partId: 'p' }, 'b')).toMatch(/^Only 48×270 .+64×64\.$/)
+  const wide = text('t', 'W'.repeat(150))
+  expect(troubleWith(crop('a', 0.1, 0.2), wide)).toBe('The caption is too long to fit in the frame.')
+  expect(troubleWith(wide, crop('a', 0.1, 0.2))).toBeNull()
+})
 
 test('one caption can be checked in its place, where the shape matters', () => {
   const tall: Effect = { id: 'v', type: 'vertical', fit: 'center' }

@@ -124,6 +124,14 @@ test.each<[string, (project: any) => void]>([
   ['shake 0.004', finish({ type: 'shake', strength: 0.004, range: { start: 0, end: 1 } })],
   ['shake 0.11', finish({ type: 'shake', strength: 0.11, range: { start: 0, end: 1 } })],
   ['vhs 1.1', finish({ type: 'vhs', strength: 1.1 })],
+  ...(['mute', 'black-and-white', 'vhs', 'volume'] as const).flatMap((type): [string, (p: any) => void][] => [
+    [`${type} past the end`, finish({ type, strength: 0.5, amount: 2, range: { start: 9, end: 10 } })],
+    [`a backwards ${type}`, finish({ type, strength: 0.5, amount: 2, range: { start: 2, end: 1 } })]]),
+  ['a crop without a height', finish({ type: 'crop', left: 0, top: 0, width: 1 })],
+  ['a crop from -0.1', finish({ type: 'crop', left: -0.1, top: 0, width: 1, height: 1 })],
+  ['a crop 1.1 wide', finish({ type: 'crop', left: 0, top: 0, width: 1.1, height: 1 })],
+  ['a crop past the right', finish({ type: 'crop', left: 0.6, top: 0, width: 0.5, height: 1 })],
+  ['a crop past the bottom', finish({ type: 'crop', left: 0, top: 0.6, width: 1, height: 0.5 })],
   ['volume effect 10.1', finish({ type: 'volume', amount: 10.1 })],
 ])('%s is refused', (_, change) => {
   expect(refusal(change)).toMatch(/^This project is damaged: .+\.$/)
@@ -144,6 +152,12 @@ test('the limits themselves are allowed', () => {
     { id: 'm', type: 'volume', amount: 0 }, { id: 'n', type: 'volume', amount: 10 },
     { id: 'o', type: 'mute' }, { id: 'p', type: 'black-and-white' },
     { id: 'q', type: 'denoise', mode: 'voice' }, text('r', ''),
+    { id: 's', type: 'mute', range: { start: 0, end: 1 } },
+    { id: 't', type: 'black-and-white', range: { start: 9, end: 100 } },
+    { id: 'u', type: 'vhs', strength: 0.5, range: { start: 1, end: 2 } },
+    { id: 'v', type: 'volume', amount: 2, range: { start: 1, end: 2 } },
+    { id: 'w', type: 'crop', left: 0, top: 0, width: 1, height: 1 },
+    { id: 'x', type: 'crop', left: 0.7, top: 0.1, width: 0.3, height: 0.9 },
   ]
   const parts = Array.from({ length: MAX_PARTS }, (_, i) => part(`q${i}`, i, i + 1))
   const project = projectWith([{ id: 'full', name: 'Full', parts, finish: effects }])
@@ -198,6 +212,12 @@ describe('a new effect', () => {
     expect(newZoom()).not.toHaveProperty('range')
     expect(newZoom(100, [newZoom(105)])).toMatchObject({ range: { start: 100, end: 105 } })
     expect(newZoom(107, [newZoom(105)])).toMatchObject({ range: { start: 107, end: 110 } })
+  })
+  test.each(['mute', 'black-and-white', 'vhs', 'volume'] as const)('%s does too', (type) => {
+    const later = newEffect(type, { span, at: 105 })
+    expect(later).toMatchObject({ range: { start: 105, end: 110 } })
+    expect(newEffect(type, { span, at: 100 })).not.toHaveProperty('range')
+    expect(newEffect(type, { span, at: 102, effects: [later] })).toMatchObject({ range: { start: 102, end: 105 } })
   })
   test('slow motion does too, and text after it covers less of the recording', () => {
     const slower = newEffect('slow', { span, at: 105 })

@@ -76,12 +76,19 @@ when the answer changes the whole video.
 ```
 
 - **Times** are the recording's until `join`; after it they start from 00:00. After
-  `slow`, a time still means the same moment of the recording.
-- **Order matters.** `vertical` and `zoom` before `text`, or the text is cropped or
-  enlarged. `denoise` and `mute` before `music`. `fade-out` last.
+  `slow`, a time still means the same moment of the recording. Most effects take one, so
+  a cut needn't be split to change a part of it: `(mute [04:05 04:06])`.
+- **Order matters.** `crop`, then `zoom` and `vertical`, before `text`, or the text is
+  cropped or enlarged. `denoise` and `mute` before `music`. `fade-out` last.
 - **For Reels, TikTok and Shorts** use `vertical`. Choose the side the action is on,
   part by part; use `:blur` when it moves across the picture. `zoom` followed by
   `(vertical :blur)` is in between. Text stays clear of the apps' own buttons.
+- **`crop`, `zoom` or `vertical`?** `crop` keeps one part and gives the video its shape:
+  one of three tables, or everything but a taskbar or black bars. `zoom` keeps the
+  video's shape, and can be for a moment only. `vertical` is for the shape of a phone;
+  `crop` first if the part you want isn't at a side or in the middle. Read the shares
+  for `crop` off a full-size still, and look at the result: is anything cut off?
+  When joining, crop every part to the same width and height, or some get black bars.
 - **"Quiet music under it"** depends on the recording. If its own sound is faint, raise
   that with `volume` before `music`.
 - Give people about a second to read every three words.
