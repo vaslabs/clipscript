@@ -33,7 +33,11 @@ export type Media = {
 }
 export type MediaKind = 'recording' | 'music' | 'image'
 export type Clip = { id: Id; name: string; parts: Part[]; finish: Effect[] }
-export type Part = { id: Id; mediaId: Id; start: number; end: number; effects: Effect[] }
+export type Part = {
+  id: Id; mediaId: Id; start: number; end: number; effects: Effect[]
+  /** What should happen here, in words, for an agent that writes the script. */
+  note?: string
+}
 export type Position = 'center' | 'top' | 'bottom' | 'left' | 'right'
   | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 export type Range = { start: number; end: number }
@@ -545,6 +549,7 @@ function readClip(value: unknown, media: Media[], where: string): Clip {
       id: inside.id(fields), mediaId: inside.id(fields, 'mediaId'),
       start: inside.number(fields, 'start'), end: inside.number(fields, 'end'),
       effects: readEffects(fields.effects, here),
+      ...(fields.note !== undefined && { note: inside.text(fields, 'note') }),
     }, media)
     const problem = partProblem(part, media)
     if (problem) inside.fail(problem)

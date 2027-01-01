@@ -140,6 +140,15 @@ export function retimePart(project: Project, clipId: Id, partId: Id,
   return withClip(project, { ...clip, parts: replaced(clip.parts, part) })
 }
 
+/** What should happen in a cut, in words. Empty words remove the note. */
+export function setNote(project: Project, clipId: Id, partId: Id, note: string): Project {
+  const clip = need(project.clips, clipId, 'clip')
+  const { note: old = '', ...part } = need(clip.parts, partId, 'cut')
+  if (note === old) return project
+  const noted = note ? { ...part, note } : part
+  return withClip(project, { ...clip, parts: replaced(clip.parts, noted) })
+}
+
 // Shape
 
 type Vertical = Extract<Effect, { type: 'vertical' }>

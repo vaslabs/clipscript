@@ -252,3 +252,12 @@ test('the clock of a file is kept if it can be used, and dropped if not', () => 
     expect(parseProject(project).media[0]!.timescale).toBe(value === 100 ? value : undefined)
   }
 })
+
+test('notes are read back, and old projects have none', () => {
+  const project = goal()
+  expect(parseProject(project).clips[0]!.parts[0]).not.toHaveProperty('note')
+  project.clips[0]!.parts[0]!.note = 'zoom at the sphere'
+  expect(parseProject(project).clips[0]!.parts[0]!.note).toBe('zoom at the sphere')
+  Object.assign(project.clips[0]!.parts[0]!, { note: 5 })
+  expect(() => parseProject(project)).toThrow('This project is damaged: clip 1, cut 1: the note is missing.')
+})
