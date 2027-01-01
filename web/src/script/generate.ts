@@ -142,12 +142,24 @@ function thread(first: string, next: readonly string[], indent: string): string 
   return `(-> ${[first, ...next].join(`\n${indent}    `)})`
 }
 
-function steps(clip: Clip, part: Part | undefined, media: readonly Media[], clock: Clock): string[] {
+/** What to write for an effect that the command line would refuse. */
+type Refused = (effect: Effect, problem: ScriptProblem) => string
+const stop: Refused = (_, problem) => { throw problem }
+
+function steps(clip: Clip, part: Part | undefined, media: readonly Media[], clock: Clock,
+  refused: Refused): string[] {
   const effects = part?.effects ?? clip.finish
   const frames = sizesThrough(clip, part, media)
   const lengths = lengthsThrough(clock, effects)
   return effects
-    .map((effect, i) => step(effect, media, frames[i]!, { ...clock, length: lengths[i]! }, part?.id))
+    .map((effect, i) => {
+      try {
+        return step(effect, media, frames[i]!, { ...clock, length: lengths[i]! }, part?.id)
+      } catch (error) {
+        if (error instanceof ScriptProblem) return refused(effect, error)
+        throw error
+      }
+    })
     .filter((one) => one !== null)
 }
 
@@ -207,20 +219,41 @@ function checkFrames(clip: Clip, media: readonly Media[]): void {
     { partId: parts[short]!.id })
 }
 
-function video(clip: Clip, media: readonly Media[], recordings: readonly Id[]): string {
+/** A clip as its script has it. `times` is what `cut` gets. */
+type Pieces = { cuts: { times: string; steps: string[] }[]; finish: string[] }
+
+function pieces(clip: Clip, media: readonly Media[], refused: Refused): Pieces {
   const joined = { start: 0, end: joinedLengthOf(clip, media) }
-  const finish = steps(clip, undefined, media,
-    { exact: joined, seen: joined, rate: rateOf(clip.parts[0]!, media), length: joined.end })
+  const exact = exactCuts(clip, media)
+  // The finish comes first: if several effects are wrong, its problem is the one to report.
+  const finish = clip.parts.length ? steps(clip, undefined, media,
+    { exact: joined, seen: joined, rate: rateOf(clip.parts[0]!, media), length: joined.end }, refused) : []
+  const cuts = clip.parts.map((part, i) => {
+    const clock = { exact: exact[i]!, seen: part, rate: rateOf(part, media), length: exact[i]!.length }
+    return { times: range(clock.exact), steps: steps(clip, part, media, clock, refused) }
+  })
+  return { cuts, finish }
+}
+
+/**
+ * The times and steps of a clip's script, also if there is no script yet: an effect that stops it
+ * is put in words, with the reason.
+ */
+export function scriptPieces(project: Project, clipId: Id): Pieces {
+  const clip = project.clips.find((one) => one.id === clipId)
+  if (!clip) return { cuts: [], finish: [] }
+  return pieces(clip, project.media, (effect, { message }) =>
+    `a ${effect.type} that needs a change${
+      effect.type === 'text' ? `, ${quoted(shownWords(effect.words))}` : ''}: ${message}`)
+}
+
+function video(clip: Clip, media: readonly Media[], recordings: readonly Id[]): string {
+  const { cuts, finish } = pieces(clip, media, stop)
   // Always joined, so that times in the finish count from 00:00.
   const indent = finish.length ? '      ' : '  '
-  const cuts = exactCuts(clip, media)
-  const parts = clip.parts.map((part, i) => {
-    const exact = cuts[i]!
-    const clock = { exact, seen: part, rate: rateOf(part, media), length: exact.length }
-    const own = steps(clip, part, media, clock)
-    return indent + thread(`rec-${recordings.indexOf(part.mediaId) + 1}`,
-      [`(cut ${range(clock.exact)})`, ...own], indent)
-  })
+  const parts = clip.parts.map((part, i) => indent
+    + thread(`rec-${recordings.indexOf(part.mediaId) + 1}`,
+      [`(cut ${cuts[i]!.times})`, ...cuts[i]!.steps], indent))
   const all = `(join\n${parts.join('\n')})`
   return finish.length ? thread(all, finish, '') : all
 }

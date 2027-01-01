@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   addClip, addEffect, cropAlike, cropAll, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
   movePart, removeClip, removeEffect, removeMedia, removePart, renameClip, renameProject,
-  retimePart, setShape, sortEffects, updateMedia, verticalAgain,
+  retimePart, setNote, setShape, sortEffects, updateMedia, verticalAgain,
 } from '../../src/model/edit.ts'
 import { planClip } from '../../src/render/plan.ts'
 import { History } from '../../src/model/history.ts'
@@ -440,4 +440,15 @@ describe('the shape of a clip', () => {
     expect(steps(own)[2]).toEqual(['vertical top'])
     expect(steps(addPart(clipWith([slow]), 'goal', newPart('match', 1, 2)))[1]).toEqual([])
   })
+})
+
+const noteOf = (from: Project) => from.clips[0]!.parts.find((one) => one.id === 'p1')!.note
+test('a note stays with its cut', () => {
+  const noted = setNote(goal(), 'goal', 'p1', 'zoom at\nthe sphere ')
+  expect(noteOf(noted)).toBe('zoom at\nthe sphere ')
+  expect(noteOf(movePart(noted, 'goal', 'p1', 1))).toBe('zoom at\nthe sphere ')
+  expect(noteOf(retimePart(noted, 'goal', 'p1', { start: 1870 }))).toBe('zoom at\nthe sphere ')
+  expect(setNote(noted, 'goal', 'p1', 'zoom at\nthe sphere ')).toBe(noted)
+  expect(setNote(noted, 'goal', 'p1', '').clips[0]!.parts[0]).not.toHaveProperty('note')
+  expect(() => setNote(noted, 'goal', 'gone', 'x')).toThrow('This cut is no longer there.')
 })

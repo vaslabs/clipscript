@@ -2,6 +2,7 @@ import { useRef } from 'preact/hooks'
 import type { Id, Part } from '../model/project.ts'
 import { cutLength, formatTime, partLength } from '../model/time.ts'
 import { Effects, WholeClip } from './Effects.tsx'
+import { Notes } from './Notes.tsx'
 import { tab } from './panel.ts'
 import { ScriptPanel } from './ScriptPanel.tsx'
 import { clip, leaveCut, project, readOnly, retime, retimeHere, say, selectedIndex, wholeChosen } from './studio.ts'
@@ -15,10 +16,18 @@ function choose(event: KeyboardEvent): void {
   document.getElementById(`tab-${tab.value}`)?.focus()
 }
 
-/** The right side: what is chosen on the left and its effects, or the script. */
+/** The right side: what is chosen on the left and its effects, or the script. Or the notes. */
 export function Details() {
   return (
     <section class="right" aria-label="Details" onClickCapture={leaveCut} onKeyDownCapture={leaveCut}>
+      {tab.value === 'notes' ? <Notes /> : <Tabs />}
+    </section>
+  )
+}
+
+function Tabs() {
+  return (
+    <>
       <div class="phead">
         <div class="seg" role="tablist" onKeyDown={choose}>
           {(['effects', 'script'] as const).map((one) => (
@@ -31,7 +40,7 @@ export function Details() {
       <div id="details" class="panel" role="tabpanel" aria-labelledby={`tab-${tab.value}`}>
         {tab.value === 'effects' ? <Chosen /> : <ScriptPanel />}
       </div>
-    </section>
+    </>
   )
 }
 

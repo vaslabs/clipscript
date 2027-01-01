@@ -67,6 +67,8 @@ export const WHOLE = 'finish'
 export const mark = signal<number | null>(null)
 /** Goes up whenever a person picks a cut, also the one that is chosen already. */
 export const picks = signal(0)
+/** The cut that was just marked, until its note has the keyboard. */
+export const newest = signal<Id | null>(null)
 export const steps = signal({ undo: false, redo: false })
 
 export const clip = computed<Clip | null>(() =>
@@ -298,6 +300,7 @@ export function endCut(): void {
     if (!edit((from) => addPart(from, clip.value!.id, part))) return
     mark.value = null
     selected.value = part.id
+    newest.value = part.id
     aboutCut = true
     say(`Cut ${clip.value!.parts.length} added, ${seconds(partLength(part, allFiles()))}.`, { undo: true })
   })

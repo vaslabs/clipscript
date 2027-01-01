@@ -11,7 +11,7 @@ import { Projects } from './Projects.tsx'
 import { Recording } from './Recording.tsx'
 import { onKey } from './Shortcuts.tsx'
 import {
-  chooseFile, clip, dialog, explain, goHome, project, readOnly, redo, saved, say, screen,
+  chooseFile, clip, dialog, explain, goHome, newest, project, readOnly, redo, saved, say, screen,
   steps, undo,
 } from './studio.ts'
 import { Timeline } from './Timeline.tsx'
@@ -36,7 +36,7 @@ export function App() {
       <TopBar />
       <Banner />
       {editing ? (
-        <main class={`editor ${tab.value === 'script' ? 'script' : ''}`}>
+        <main class={`editor ${tab.value === 'effects' ? '' : 'script'}`}>
           <CutList />
           <Recording />
           <Details />
@@ -70,6 +70,7 @@ function TopBar() {
       <Menu className="btn quiet name" items={projectItems}>
         <span class="ell">{project.value?.name ?? 'Clipscript Studio'}</span>
       </Menu>
+      {editing && <Modes />}
       <span class="grow" />
       {editing && (
         <>
@@ -97,6 +98,24 @@ function TopBar() {
         </>
       )}
     </header>
+  )
+}
+
+function work(on: 'effects' | 'notes'): void {
+  newest.value = null
+  tab.value = on
+}
+
+/** Both work on the same cuts. */
+function Modes() {
+  const notes = tab.value === 'notes'
+  return (
+    <div class="seg" role="group" aria-label="What to work on">
+      <button aria-pressed={!notes} title="Set the effects yourself"
+        onClick={() => { if (notes) work('effects') }}>Edit</button>
+      <button aria-pressed={notes} title="Say what should happen, and get a prompt for your agent"
+        onClick={() => work('notes')}>Notes</button>
+    </div>
   )
 }
 

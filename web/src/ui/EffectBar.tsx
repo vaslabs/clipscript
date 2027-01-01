@@ -2,13 +2,14 @@
 import type { Range } from '../model/project.ts'
 import { stepOf } from '../model/steps.ts'
 import { formatTime } from '../model/time.ts'
-import { chosenPlace, dragTimes, effectsIn, openEffect } from './panel.ts'
+import { chosenPlace, dragTimes, effectsIn, openEffect, tab } from './panel.ts'
 import { clip, leaveCut, readOnly } from './studio.ts'
 import { listen } from './Timeline.tsx'
 import { pause } from './views.ts'
 
-/** The open effect, if it is there for a part of the time only. */
+/** The open effect, if it is there for a part of the time only. Notes shows no effects. */
 export function timedEffect() {
+  if (tab.value === 'notes') return null
   const place = chosenPlace()
   const effect = effectsIn(clip.value!, place).find((one) => one.id === openEffect.value)
   return effect && 'range' in effect && effect.range ? { place, effect, range: effect.range } : null

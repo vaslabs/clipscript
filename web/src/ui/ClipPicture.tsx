@@ -8,7 +8,7 @@ import { framed } from './cropping.ts'
 import { GRID } from './Fields.tsx'
 import { canvas, frame, plan, view } from './finished.ts'
 import { framesOf } from './moments.ts'
-import { chosenPlace, dragSide, effectsIn, focusRow, openEffect, openIn, set, typeInto } from './panel.ts'
+import { chosenPlace, dragSide, effectsIn, focusRow, openEffect, openIn, set, tab, typeInto } from './panel.ts'
 import { clip, leaveCut, project, readOnly, say, warningDone } from './studio.ts'
 import { pause, textAt, textsNow, togglePlay } from './views.ts'
 
@@ -43,7 +43,7 @@ function textUnder(event: MouseEvent) {
 
 /** The open zoom, if this frame shows it. */
 function zoomHere(): Extract<Effect, { type: 'zoom' }> | undefined {
-  if (readOnly.value || !plan.value) return undefined
+  if (readOnly.value || !plan.value || tab.value === 'notes') return undefined
   const place = chosenPlace()
   const one = effectsIn(clip.value!, place).find(({ id }) => id === openEffect.value)
   if (one?.type !== 'zoom' || one.amount <= 1) return undefined
