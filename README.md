@@ -1,36 +1,58 @@
 # Clipscript
 
-Turn a long recording into a short captioned clip by editing one text file.
+Turn a long recording into a short captioned clip, by writing a small script or by clicking.
 
-Prefer clicking? [Clipscript Studio](https://vaslabs.github.io/clipscript/) is a video editor in your browser. Mark your cuts, add effects and save the video. Or switch to Notes, say in words what should happen in each cut, and copy a prompt for your agent to write the script. Your recording never leaves your computer. It needs Chrome.
+- **Script:** say which parts to keep and what happens in them. [Start here](#quick-start).
+- **Studio:** a video editor in your browser, with nothing to install. [Open it](https://vaslabs.github.io/clipscript/), or [read more](#studio).
+- **Claude:** [install the plugin](#with-claude) and just ask for the video you want.
 
-Using Claude? [Install the plugin](#with-claude) and just ask for the video you want.
-
-Need replays, slow motion or music? See [`.clj` scripts](#advanced-clj-scripts).
+[![Clipscript Studio: a football clip with two cuts, and the text "What a goal!" on the picture](docs/studio.png)](https://vaslabs.github.io/clipscript/)
 
 ## Quick start
 
 You need `ffmpeg` and Python 3.14 or newer. Everything else is set up in a local `.venv` the first time you run a script.
 
-**1. Watch your recording** and note the good parts in `clip.txt`, with the text you want below each one:
+**1. Watch your recording**, note when the good part starts and ends, and write it in `goal.clj`, next to the recording:
 
-```
-[01:10-01:25]
-  [01:12-01:15] -> "They said football doesn't make sense on bar tables"
+```clojure
+(def rec (video "recording.mkv"))
 
-[04:02-04:09.5]
-  [04:05-04:08] -> bounce -> "Skill issue"
+(-> rec
+    (cut [04:02 04:09.5])
+    (text "Skill issue" [04:05 04:08])
+    (fade-out))
 ```
 
 **2. Make the clip:**
 
 ```bash
-./make-video.sh recording.mkv clip.txt
+./make-video.sh goal.clj
 ```
 
-That's it: `final.mp4` has both parts joined, with the text on top.
+That's it: `final.mp4` has that part of the recording, with the text on top and a fade at the end.
 
-All times are the ones you see while watching the recording. Reorder, trim or remove parts freely; the text stays on the right moment.
+All times are the ones you see while watching the recording.
+
+## Studio
+
+[Clipscript Studio](https://vaslabs.github.io/clipscript/) does the same without a script. Mark your cuts, add effects and save the video. Or switch to Notes, say in words what should happen in each cut, and copy a prompt for your agent to write the script. It needs Chrome.
+
+**Export zip** gives you the whole project with its scripts, to run on the command line, keep as a backup, or open in Studio again.
+
+### What it keeps
+
+Everything stays in your browser. Nothing is uploaded.
+
+| | What is kept |
+|---|---|
+| **Projects** | your cuts, effects, texts and notes |
+| **Music, logos and fonts** | a copy of each file you add |
+| **Your recording** | only where it is on your computer, so that Studio can open it again. If you import a zip with the recording inside, a copy |
+| **Finished videos and zips** | a temporary copy, while you download them |
+
+- **To delete a project** and the copies that belong to it, click the × next to it under **All projects**, in the menu at the top left. Your recording isn't touched.
+- **To delete everything,** clear the browser's data for `vaslabs.github.io`.
+- **To keep a project safe,** export its zip. The browser's data can get lost, for example when you clear it.
 
 ## With Claude
 
@@ -50,62 +72,7 @@ Then ask, in the folder with your recording:
 - If a step is missing, Claude adds it as an [extension](#extensions) that works right away. It then asks whether to propose it here, so everyone gets it.
 - For updates, run `claude plugin marketplace update vaslabs`, then `claude plugin update clipscript@vaslabs`. Or turn on auto-update in `/plugin`, under Marketplaces.
 
-## Captions
-
-```
-[time] -> animation position -> "text" -> [color: ... size: ...]
-```
-
-Only the time and the text are required:
-
-```
-[00:01-00:03] -> "Just text"
-[00:01-00:03] -> bounce -> "Pick an animation"
-[00:01-00:03] -> top left -> "Pick a position"
-[00:01-00:03] -> slide-up center center -> "Pick both"
-[00:01-00:03] -> "Make it loud" -> [color: #ffd400 size: big]
-[00:01-00:03] -> typewriter top center -> "Everything at once" -> [color: #f80 size: small]
-```
-
-| | Options | Default |
-|---|---|---|
-| **Animation** | `pop` `fade-in` `bounce` `typewriter` `slide-up` `slide-down` `slide-left` `slide-right` `none` | `pop` |
-| **Position** | `bottom` `top` `center`, then `center` `left` `right` | `bottom center` |
-| **Color** | a hex code, or `default` | white |
-| **Size** | `small` `default` `big` | `default` |
-
-## Good to know
-
-- Times are `MM:SS` or `HH:MM:SS`. Decimals work: `00:09.5`.
-- Lines starting with `#` are ignored, so you can leave yourself notes.
-- To choose the output name, add it at the end: `./make-video.sh recording.mkv clip.txt intro.mp4`
-- A caption has to fit inside the part above it.
-- Captions shown at the same time need different positions, or they overlap.
-- Greek works, emoji don't.
-- Phone videos work, upright ones too. If a recording is damaged, you'll get a warning with your video.
-- If a line has a mistake, you'll be told which one:
-
-  ```
-  error: clip.txt:2: unknown animation wobble; choose from fade-in, slide-up, ...
-  ```
-
-## Advanced: `.clj` scripts
-
-For replays, slow motion, zoom, music and reusable styles. The file extension picks the language:
-
-```bash
-./make-video.sh goal.clj
-```
-
-```clojure
-; goal.clj
-(def rec (video "recording.mkv"))
-
-(-> rec
-    (cut [04:02 04:09.5])
-    (text "Skill issue" [04:05 04:08])
-    (fade-out))
-```
+## Scripts
 
 `->` passes the video through each step, top to bottom. Here is a goal with a slow-motion replay:
 
@@ -159,12 +126,46 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
     (text "Skill issue" [04:05 04:08] :big))
 ```
 
-- **Crop** to drop a taskbar or black bars: `(crop 0 0 1 0.95)` keeps all but the bottom 5%. It is for the whole video, and goes before `vertical` and `text`. To get closer for a moment, use `zoom`.
-- **Times** are the recording's until you `join`. After that they count from the start of the joined video.
+### Text
+
+Only the words are required. The rest goes in any order:
+
+```clojure
+(def rec (video "recording.mkv"))
+
+(-> rec
+    (cut [04:02 04:09.5])
+    (text "Just text")
+    (text "Everything at once" [04:05 04:08] :top :typewriter :big :comic "#ffd400"))
+```
+
+| | Options | Without it |
+|---|---|---|
+| **Time** | `[04:05 04:08]` | the whole video |
+| **Position** | `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right` | `:bottom` |
+| **Animation** | `:pop` `:fade-in` `:bounce` `:typewriter` `:slide-up` `:slide-down` `:slide-left` `:slide-right` `:none` | `:pop` |
+| **Size** | `:small` `:big` | in between |
+| **Font** | `:narrow` `:comic` `:classic` `:retro`, or a file of your own | Montserrat |
+| **Color** | a hex code, such as `"#ffd400"` | white |
+
+- **Your own font** goes next to the script: `(text "Goal!" "MyFont-Bold.ttf")`. It must be a `.ttf` or `.otf` file with one weight, up to 20 MB. In Studio, choose **Upload a font…** in the list of fonts.
+- **Letters:** the built-in fonts have Latin, Greek and Cyrillic. Emoji don't work.
+- Texts shown at the same time need different positions, or they overlap.
+
+### Good to know
+
+- **Times** are `MM:SS` or `HH:MM:SS`, and decimals work: `00:09.5`. They are the recording's until you `join`. After that they count from the start of the joined video.
 - **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.
-- **Positions** are one word: `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right`.
-- **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
-- **Fonts:** Montserrat, unless a text says `:narrow`, `:comic`, `:classic` or `:retro`. All have Latin, Greek and Cyrillic letters. Or use a font file of your own, next to the script: `(text "Goal!" "MyFont-Bold.ttf")`. It must be a `.ttf` or `.otf` file with one weight, up to 20 MB. In Studio, choose **Upload a font…** in the list of fonts.
+- **Crop** to drop a taskbar or black bars: `(crop 0 0 1 0.95)` keeps all but the bottom 5%. It is for the whole video, and goes before `vertical` and `text`. To get closer for a moment, use `zoom`.
+- **Notes** to yourself start with `;`.
+- **To choose the output name,** add it at the end: `./make-video.sh goal.clj intro.mp4`
+- **Phone videos** work, upright ones too. If a recording is damaged, you'll get a warning with your video.
+- **Mistakes** are shown with their line and column:
+
+  ```
+  error: goal.clj:5:39: unknown option :wobble; the options are :bottom, :top, ...
+  ```
+
 - It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
 ### Extensions
@@ -200,29 +201,6 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 
 `make-video.sh` and `check.sh` take the JSON too. So you can write a program that changes scripts, your own syntax, or an interpreter in another language: see [the syntax tree](docs/ast.md).
 
-## Step by step
-
-Prefer to cut first and add text later? Use two files. Here, caption times are from `staged.mp4`, not the recording.
-
-```bash
-./stage.sh recording.mkv cuts.txt          # makes staged.mp4
-./caption.sh staged.mp4 captions.txt       # makes final.mp4
-```
-
-`cuts.txt`:
-
-```
-[01:10-01:25]
-[04:02-04:09.5]
-```
-
-`captions.txt`:
-
-```
-[00:02-00:05] -> "They said football doesn't make sense on bar tables"
-[00:18-00:21] -> bounce -> "Skill issue"
-```
-
 ## Contributing
 
 New steps are welcome. Write it with its test in `~/.config/clipscript/extensions/`. You need [`gh`](https://cli.github.com), signed in with `gh auth login`. Then:
@@ -238,6 +216,60 @@ New steps are welcome. Write it with its test in `~/.config/clipscript/extension
 - To let Claude propose steps without asking, add this to your `~/.claude/CLAUDE.md`: "When the video-editing skill adds a step, open the pull request without asking me."
 
 `./test.sh` runs the tests. GitHub also runs them on every push.
+
+## Deprecated: `.txt` files
+
+The first version of Clipscript used text files. They still work, but they will be removed, and they don't get anything new. Please use [`.clj` scripts](#quick-start) instead.
+
+**`clip.txt`** has the parts to keep, with the texts below each one. Times are the recording's:
+
+```
+[01:10-01:25]
+  [01:12-01:15] -> "They said football doesn't make sense on bar tables"
+
+[04:02-04:09.5]
+  [04:05-04:08] -> bounce -> "Skill issue"
+```
+
+```bash
+./make-video.sh recording.mkv clip.txt             # makes final.mp4
+./make-video.sh recording.mkv clip.txt intro.mp4   # with another name
+```
+
+**`cuts.txt` and `captions.txt`** do it in two steps. Times in `captions.txt` are from `staged.mp4`:
+
+```bash
+./stage.sh recording.mkv cuts.txt          # makes staged.mp4
+./caption.sh staged.mp4 captions.txt       # makes final.mp4
+```
+
+`cuts.txt` has one time on each line, such as `[01:10-01:25]`. `captions.txt` has lines like those below a part in `clip.txt`.
+
+**Captions** in these files:
+
+```
+[time] -> animation position -> "text" -> [color: ... size: ...]
+```
+
+Only the time and the text are required:
+
+```
+[00:01-00:03] -> "Just text"
+[00:01-00:03] -> bounce -> "Pick an animation"
+[00:01-00:03] -> top left -> "Pick a position"
+[00:01-00:03] -> slide-up center center -> "Pick both"
+[00:01-00:03] -> "Make it loud" -> [color: #ffd400 size: big]
+[00:01-00:03] -> typewriter top center -> "Everything at once" -> [color: #f80 size: small]
+```
+
+| | Options | Default |
+|---|---|---|
+| **Animation** | `pop` `fade-in` `bounce` `typewriter` `slide-up` `slide-down` `slide-left` `slide-right` `none` | `pop` |
+| **Position** | `bottom` `top` `center`, then `center` `left` `right` | `bottom center` |
+| **Color** | a hex code, or `default` | white |
+| **Size** | `small` `default` `big` | `default` |
+
+Lines starting with `#` are ignored. A caption has to fit inside the part above it.
 
 ## Licence
 
