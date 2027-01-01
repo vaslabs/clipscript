@@ -150,7 +150,7 @@ def test_broken_documents(self):
   `document(result)` is a helper that returns a valid document around `result` as JSON.
 
 - [ ] **Step 2: Run** `./test.sh tests.test_portable`. Expected: FAIL, no module `advanced.portable`.
-- [ ] **Step 3: Implement.** Names and options must match the reader's own patterns. `source` must be one line of valid text. Messages start with the path to the node, such as `definitions[0].body.args[1]`. Write without `indent`: Python's indenting encoder hits the recursion limit on long chains.
+- [ ] **Step 3: Implement.** Names and options must match the reader's own patterns. `source` must be one line of valid text. Messages start with the path to the node, such as `definitions[0].body.args[1]`. Write without `indent`: a chain of 600 steps is 47 KB without it and 7 MB with it.
 - [ ] **Step 4: Run** the same command. Expected: PASS.
 - [ ] **Step 5: Commit** "Write and read the syntax tree as JSON".
 
