@@ -38,7 +38,7 @@ class Greek(unittest.TestCase):
         self.assertEqual(drawn("A\u0387B"), drawn("A\u00b7B"))
 
     def test_lookalikes_share_their_shape_and_spacing(self):
-        for greek, other in (("ΑΒΕΖΗΙΚΜΝΟΡΤΥο", "ABEZHIKMNOPTYo"), ("ΓΠΦ", "ГПФ"),
+        for greek, other in (("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧο", "ABEZHIKMNOPTYXo"), ("ΓΠΦ", "ГПФ"),
                              ("ΪΫ", "ÏŸ"), ("ΤΑΥ", "TAY")):
             with self.subTest(greek):
                 self.assertEqual(drawn(greek), drawn(other))

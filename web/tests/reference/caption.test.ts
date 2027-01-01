@@ -104,7 +104,7 @@ test('captions people would write, in ordinary frames: always the same verdict',
 test('the longest captions that we accept are accepted by Python', async () => {
   const cases: Case[] = []
   const texts = ['What a save, and 3 more: "Très bien!" Ещё раз. ', 'w', 'AVATAR ', 'il1 ', '. / ', '""11 ',
-    'Τι γκολ, Γιάννη! ', 'ΓΑ ']
+    'Τι γκολ, Γιάννη! ', 'ΓΑ ', 'Ύ '.normalize('NFD')]
   for (const [width, height] of [[160, 90], [90, 160], [320, 180]] as const) {
     for (const text of width === 320 ? texts.slice(0, 1) : texts) {
       const fitting = Array.from({ length: 2000 / text.length }, (_, i): Case =>

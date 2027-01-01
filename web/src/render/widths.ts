@@ -18,7 +18,7 @@ export const WIDTHS =
   'f 268:4w4n5i6k5v 26f:el 271:el9o 274:9c94 27d:605i 280:8p 283:4a 287:625ka59b958b 28e:8b 292:7' +
   'p 294:7777 298:bw 29d:5q 2b0:6r 2b7:975x37633n3v3d8c8c5a5a 2c6:8c8c2l8c8c8c2m 2d7:578c8c8c8c8c' +
   '8c 2ec:8c 2ee:74 2fb:4e4e 374:37 37e:3n 384:81819v479ec869 38c:bx 38e:bac15oanan89an9c9cb8b24k' +
-  'aaaddab87ybqbaa6 3a3:898l9ed78lc6bj4k9e907q955o8z90967w8m7q6x958l5o8m8b9l8a6x94a48l6x937h8zb08' +
+  'aaaddab87ybqbaa6 3a3:898l9ed79xc6bj4k9e907q955o8z90967w8m7q6x958l5o8m8b9l8a6x94a48l6x937h8zb08' +
   'bbnc05o8z8m8zc0 400:9d9dbt899y934o4k7wghgabxa8bfa2b8b4a9ad89bk9df092bfbfa8b4debdbpbaa2a38va2d7' +
   'a1bpa5f9fpbreaa19xfha78e9d8n759r8ycp7t9v9v8x99bc9n939j9n887g8jbt889s8tdidi9hby8f87ck8q8y8y9j75' +
   '887o494749dfdi9j8x9v8j97 462:bj90 46a:d5aq 472:bp97b190b190 48a:bua9ag8xa89s8a6z8w7n9t8qfgd292' +
@@ -51,9 +51,10 @@ for (const range of WIDTHS.split(' ')) {
     widths.set(Number.parseInt(first, 16) + i / 2, Number.parseInt(digits.slice(i, i + 2), 36) / 500)
 }
 
-/** The width of some text as a share of its height, without kerning. Marks take no room. */
+/** The width of some text as a share of its height, without kerning. Loose marks take no room. */
 export function widthOf(text: string): number {
   let sum = 0
-  for (const character of text) sum += widths.get(character.codePointAt(0)!) ?? 0
+  // Put together, as a letter may be wider with its accent.
+  for (const character of text.normalize('NFC')) sum += widths.get(character.codePointAt(0)!) ?? 0
   return sum
 }

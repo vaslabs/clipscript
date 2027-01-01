@@ -49,6 +49,7 @@ elsewhere or uses another font on the command line.
   the font need that; `requirements.txt` doesn't change.
 - Every existing character, its width, its spacing with others and its ligatures stay as they are.
 - It covers every assigned character from U+0384 to U+03CE. Ones that Montserrat has, such as Ω, λ and π, stay.
+  Only its Χ, a curly mathematical sign, makes way for the shape of X *(found while building)*.
 - Letters that look like a Latin or Cyrillic one use Montserrat's own shape: Α Β Ε Ζ Η Ι Κ Μ Ν Ο
   Ρ Τ Υ, Γ (Г), Π (П), Φ (Ф), ο, Ϊ and Ϋ. The rest comes from Open Sans at wght 700, wdth 100,
   scaled only from its units to Montserrat's.

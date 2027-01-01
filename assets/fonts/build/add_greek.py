@@ -1,6 +1,6 @@
 """Adds Greek letters to Montserrat Bold. See README.md beside this.
 
-Nothing that Montserrat already has may change, or finished captions would look different when
+Nothing that Montserrat already has may change, apart from Χ, or finished captions would look different when
 they are made again. So the result is compared with the original before it is written.
 """
 import argparse
@@ -24,8 +24,10 @@ SOURCES = {
 # Modern Greek. The three left out are not characters.
 WANTED = [code for code in range(0x384, 0x3CF) if code not in (0x38B, 0x38D, 0x3A2)]
 # These look like a letter that Montserrat has: Latin, Cyrillic for ΓΠΦ, or the raised dot.
-LOOKALIKES = dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥο" "ΓΠΦ" "ΪΫ" "\u0387",
-                      "ABEZHIKMNOPTYo" "ГПФ" "ÏŸ" "\u00b7", strict=True))
+LOOKALIKES = dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧο" "ΓΠΦ" "ΪΫ" "\u0387",
+                      "ABEZHIKMNOPTYXo" "ГПФ" "ÏŸ" "\u00b7", strict=True))
+# Montserrat's own Χ is a curly mathematical sign that hangs below the line.
+REPLACED = {ord("Χ")}
 # They move under a capital such as Τ as o does. Accents could touch it, so those letters don't.
 ROUND = "αδεσςφω"
 GREEK_BIT = 7  # in the list of scripts that a font says it has
@@ -48,7 +50,7 @@ def add_letters(font, other):
     strings, private = top.CharStrings, top.Private
     order, added, metrics = font.getGlyphOrder()[:], {}, {}
     for code in WANTED:
-        if code in have:
+        if code in have and code not in REPLACED:
             continue
         if twin := LOOKALIKES.get(chr(code)):
             added[code] = have[ord(twin)]
@@ -104,7 +106,8 @@ def outline(glyphs, name):
 def check_unchanged(before, after):
     old, new = TTFont(io.BytesIO(before)), TTFont(io.BytesIO(after))
     cmap = new.getBestCmap()
-    if any(cmap.get(code) != name for code, name in old.getBestCmap().items()):
+    if any(cmap.get(code) != name for code, name in old.getBestCmap().items()
+           if code not in REPLACED):
         sys.exit("a character of Montserrat has another glyph now")
     old_glyphs, new_glyphs = old.getGlyphSet(), new.getGlyphSet()
     for name in old.getGlyphOrder():

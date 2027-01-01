@@ -1,7 +1,8 @@
 # How the caption font is made
 
 `Montserrat-Bold.otf` is Montserrat Bold 9.000 with Greek letters from Open Sans Bold. Montserrat
-has none of its own. Everything it does have stays exactly as it was. `add_greek.py` makes it from:
+has none of its own. Everything it does have stays exactly as it was, apart from the
+capital Χ: its own is a curly mathematical sign, so Greek gets the shape of X. `add_greek.py` makes it from:
 
 | | From | SHA-256 |
 |---|---|---|

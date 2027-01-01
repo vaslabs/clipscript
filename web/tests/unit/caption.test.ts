@@ -5,6 +5,7 @@ import { roundEven } from '../../src/model/time.ts'
 import {
   captionFits, CaptionProblem, coveredMargins, layoutCaption, type Measure, revealed,
 } from '../../src/render/caption.ts'
+import { widthOf } from '../../src/render/widths.ts'
 import { generateScript } from '../../src/script/generate.ts'
 import { goal, match, part, projectWith, text } from './samples.ts'
 
@@ -130,4 +131,9 @@ test('new text lasts 2 s as watched', () => {
   // Slow motion for the whole clip slows its cuts too.
   expect(add(slowed, 'p1', 1870)).toEqual({ start: 1870, end: 1870.5 })
   expect(add(slowed, 'p2', 1872)).toEqual({ start: 1872, end: 1872.25 })
+})
+
+test('accents take the same room together and apart', () => {
+  for (const letters of ['Ύ Ί', 'ά ΐ', 'é Ñ'])
+    expect(widthOf(letters.normalize('NFD'))).toBe(widthOf(letters))
 })
