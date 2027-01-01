@@ -134,3 +134,34 @@ test("a font that doesn't load is said, no other is used for it, and it can be t
   // The browser reports what didn't load.
   trouble.errors.length = 0
 })
+
+test("undoing a font that didn't load shows the finished clip again", async ({ page, trouble }) => {
+  await page.route('**/ComicRelief*', (route) => route.abort())
+  await write(page, 'Goal')
+  await press(page, 'p')
+  await expect(message(page)).toBeEmpty()
+  await chooseFont(page, 'Comic')
+  await expect(message(page)).toContainText("The finished clip can't be shown")
+  await press(page, 'Control+z')
+  await expect(font(page)).toHaveAccessibleName('Font: Montserrat')
+  // What was undone is said for a few seconds first.
+  await expect(message(page)).toBeEmpty({ timeout: 15_000 })
+  trouble.errors.length = 0
+})
+
+test('the script waits for a font that is still loading', async ({ page }) => {
+  let arrive: (() => void) | undefined
+  const arrived = new Promise<void>((resolve) => { arrive = resolve })
+  await page.route('**/ComicRelief*', async (route) => {
+    await arrived
+    await route.continue()
+  })
+  await write(page, 'Goal')
+  await chooseFont(page, 'Comic')
+  await page.getByRole('tab', { name: 'Script' }).click()
+  await expect(panel(page)).toContainText('Loading the font Comic…')
+  await expect(panel(page).getByRole('button', { name: 'Copy' })).toHaveCount(0)
+  arrive!()
+  await expect(panel(page)).toContainText(':comic')
+  await expect(panel(page).getByRole('button', { name: 'Copy' })).toBeVisible()
+})

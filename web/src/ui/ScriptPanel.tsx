@@ -1,7 +1,7 @@
 import type { VNode } from 'preact'
 import { kindAt, whyNoScript } from '../script/why.ts'
 import { FONT_NAMES } from '../model/fonts.ts'
-import { failedFonts, fontsIn } from './fonts.ts'
+import { failedFonts, fontsIn, loadedFonts } from './fonts.ts'
 import { copy, scriptOf, showSpot } from './panel.ts'
 import { clip, project, selectedIndex } from './studio.ts'
 
@@ -19,7 +19,11 @@ export function ScriptPanel() {
       </div>
     )
   }
-  const unchecked = fontsIn([clip.value!]).filter((one) => failedFonts.value.has(one))
+  const absent = fontsIn([clip.value!]).filter((one) => !loadedFonts.value.has(one))
+  const unchecked = absent.filter((one) => failedFonts.value.has(one))
+  const loading = absent.find((one) => !failedFonts.value.has(one))
+  // Only then it is known whether the command line would take its texts.
+  if (loading) return <p class="box dim">Loading the font {FONT_NAMES[loading]}…</p>
   return (
     <>
       <div class="box row about-script">

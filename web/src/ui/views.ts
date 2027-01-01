@@ -184,7 +184,11 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
     const unopened = extras.filter((one) => !opened.has(one.id))
     if (unopened.length) await openAll(unopened, parts)
     const fonts = fontsIn([of]).filter((one) => !loadedFonts.peek().has(one))
-    if (fonts.length && (await fetchFonts(fonts)).length) throw new NotLoaded()
+    if (fonts.length && (await fetchFonts(fonts)).length) {
+      // So that undoing the font shows the clip anew, although it is the one from before.
+      if (mine === round) shown = null
+      throw new NotLoaded()
+    }
     if (mine !== round || view.value !== 'clip') return
     for (const id of opened.keys()) if (!from.media.some((one) => one.id === id)) opened.delete(id)
 
