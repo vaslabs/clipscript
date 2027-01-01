@@ -1,4 +1,4 @@
-"""Validates a .clj script and says what it would make."""
+"""Validates a .clj script, or its syntax tree as JSON, and says what it would make."""
 import sys
 
 from advanced.make import prepare
@@ -7,7 +7,7 @@ from pipeline.timeline import ScriptError
 
 
 def main(args):
-    if len(args) != 1 or not args[0].lower().endswith(".clj"):
+    if len(args) != 1 or not args[0].lower().endswith((".clj", ".json")):
         sys.exit("error: this checks .clj scripts\nusage: ./check.sh goal.clj")
     try:
         video, _ = prepare(args[0])
