@@ -87,8 +87,8 @@ Videos stay the same, and so does the wording of messages. Two small differences
   the `->`.
 
 ## Testing
-- The existing language tests keep their expected messages and positions, except for the
-  two differences above.
+- Existing tests are the regression and aren't edited. Before the rewrite, more tests are
+  added that only use the real commands, and pass on the old code.
 - A set of scripts covering every form gives the same ffmpeg arguments directly and
   through JSON.
 - A chain of 400 steps still works, directly and through JSON.
