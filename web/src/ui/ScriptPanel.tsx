@@ -1,5 +1,7 @@
 import type { VNode } from 'preact'
 import { kindAt, whyNoScript } from '../script/why.ts'
+import { FONT_NAMES } from '../model/fonts.ts'
+import { failedFonts, fontsIn } from './fonts.ts'
 import { copy, scriptOf, showSpot } from './panel.ts'
 import { clip, project, selectedIndex } from './studio.ts'
 
@@ -17,6 +19,7 @@ export function ScriptPanel() {
       </div>
     )
   }
+  const unchecked = fontsIn([clip.value!]).filter((one) => failedFonts.value.has(one))
   return (
     <>
       <div class="box row about-script">
@@ -24,6 +27,8 @@ export function ScriptPanel() {
           edited here.</p>
         <button class="btn" onClick={() => copy('Script', text)}>Copy</button>
       </div>
+      {unchecked.length > 0 && <p class="box hint">Not checked, because their fonts didn't load: texts
+        in {unchecked.map((one) => FONT_NAMES[one]).join(', ')}.</p>}
       <div class="scroll paper" tabIndex={0} role="region" aria-label="Script">
         <div class="code">{colored(text, selectedIndex.value)}</div>
       </div>

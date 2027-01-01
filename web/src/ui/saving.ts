@@ -1,17 +1,22 @@
 /** Gets everything ready that a clip needs to be saved as a video. */
+import type { Font } from '../model/fonts.ts'
 import type { Clip, Id, Project } from '../model/project.ts'
 import type { SaveCheck, SaveProblem, SaveRequest } from '../render/save.ts'
 import { ScriptProblem } from '../script/generate.ts'
 import { kindAt, whyNoScript } from '../script/why.ts'
 import { type Music, openExtra } from './extras.ts'
+import { fetchFonts, fontsIn } from './fonts.ts'
 import { whatIsWrong } from './kept.ts'
 import { scriptOf, spotsOf } from './panel.ts'
 import { fileFor } from './studio.ts'
 
-const load = async () => {
+const load = async (fonts: readonly Font[]) => {
   const [save, engine, zip] = await Promise.all(
     [import('../render/save.ts'), import('./engine.ts'), import('../store/zip.ts')])
-  return { ...save, openMusic: engine.openMusic, safeName: zip.safeName, font: await engine.fontBytes() }
+  // The check before saving needs them in the page too, not only in the worker.
+  if ((await fetchFonts(fonts)).length) throw new Error("a font didn't load")
+  return { ...save, openMusic: engine.openMusic, safeName: zip.safeName, font: await engine.fontBytes(),
+    fonts: new Map(await Promise.all(fonts.map(async (one) => [one, await engine.fontBytes(one)] as const))) }
 }
 export type Tools = Awaited<ReturnType<typeof load>>
 export type Ready = { tools: Tools; request: SaveRequest; check: SaveCheck; name: string }
@@ -20,7 +25,7 @@ export type Ready = { tools: Tools; request: SaveRequest; check: SaveCheck; name
 export class NotLoaded extends Error {}
 
 export async function prepare(from: Project, of: Clip): Promise<Ready> {
-  const tools = await load().catch((error: unknown) => {
+  const tools = await load(fontsIn([of])).catch((error: unknown) => {
     console.warn(error)
     throw new NotLoaded()
   })
@@ -37,7 +42,7 @@ export async function prepare(from: Project, of: Clip): Promise<Ready> {
     else (media.kind === 'recording' ? recordings : logos).set(media.id, found)
   }))
   const request: SaveRequest = { project: from, clipId: of.id, files: { recordings, logos, music },
-    font: tools.font, target: null }
+    font: tools.font, fonts: tools.fonts, target: null }
   // "Clip 1" alone says little in a folder.
   const name = tools.safeName(/^Clip \d+$/.test(of.name) ? `${from.name} ${of.name}` : of.name)
   return { tools, request, check: await tools.checkSave(request), name }

@@ -5,11 +5,12 @@ import { execFile } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Browser, Page } from '@playwright/test'
+import { type Font, FONTS } from '../../src/model/fonts.ts'
 import type { Media, Project } from '../../src/model/project.ts'
 import type { SaveProgress, SaveRequest, SaveResult } from '../../src/render/save.ts'
 import { POLICY } from '../../csp.ts'
 import { run } from '../media.ts'
-import { bundled, FONT, type Studio } from './rendering.ts'
+import { bundled, FONT, FONT_FILES, type Studio } from './rendering.ts'
 
 /** In the page, as globals. */
 export type Tools = {
@@ -37,8 +38,8 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
       + '<input type="file" multiple><script src="./code.js"></script>' }))
   await page.goto('./saving/page')
   const used = project.media.flatMap(({ name }) => paths[name] && existsSync(paths[name]) ? [paths[name]] : [])
-  await page.locator('input').setInputFiles([...used, FONT])
-  await page.evaluate(async ({ given, font, name, others }) => {
+  await page.locator('input').setInputFiles([...used, FONT, ...Object.values(FONT_FILES)])
+  await page.evaluate(async ({ given, font, name, others, more }) => {
     const { studio } = globalThis as unknown as Tools
     const chosen = new Map(Array.from(document.querySelector('input')!.files!, (file) => [file.name, file]))
     const files = { recordings: new Map(), logos: new Map(), music: new Map() }
@@ -56,7 +57,15 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
       await writable.close()
     }
     const progress: SaveProgress[] = []
+    const fonts = new Map<Font, ArrayBuffer>()
+    for (const [one, file] of more) {
+      const bytes = await chosen.get(file)!.arrayBuffer()
+      // The page checks with it, and the worker draws with it.
+      await studio.loadCaptionFont(bytes, one)
+      fonts.set(one, bytes)
+    }
     const request: SaveRequest = {
+      fonts,
       project: given, clipId: 'c', files, font: await chosen.get(font)!.arrayBuffer(),
       target: name === null ? null : await folder.getFileHandle(name, { create: true }),
     }
@@ -81,7 +90,8 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
       },
     }
     Object.assign(globalThis, tools)
-  }, { given: project, font: basename(FONT), name: target, others: keep })
+  }, { given: project, font: basename(FONT), name: target, others: keep,
+    more: FONTS.filter((one) => JSON.stringify(project).includes(`"font":"${one}"`)).map((one) => [one, basename(FONT_FILES[one])] as const) })
 }
 
 type Counted = { openNow: Set<unknown>; workersLeft: string[]; wrong?: string }

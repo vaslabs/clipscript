@@ -15,6 +15,7 @@ import { effectTrouble, generateScript, ScriptProblem } from '../script/generate
 import { filesOf, saveFile } from '../store/db.ts'
 import { choose, type Chosen, mediaKind } from './files.ts'
 import * as finished from './finished.ts'
+import { loadedFonts } from './fonts.ts'
 import { noteFile, unstored } from './kept.ts'
 import { textNews } from './news.ts'
 import * as player from './player.ts'
@@ -402,6 +403,7 @@ export function copy(what: 'Script' | 'Prompt', text: string): void {
 
 /** What would stop the script in a cut, or on the whole clip, or null. */
 export function troubleIn(from: Project, of: Clip, partId?: Id): 'text' | 'crop' | null {
+  void loadedFonts.value
   const place = { clipId: of.id, ...(partId && { partId }) }
   const found = effectsIn(of, place).find((one) => effectTrouble(from, place, one.id) !== null)
   return found ? found.type === 'crop' ? 'crop' : 'text' : null
@@ -409,6 +411,7 @@ export function troubleIn(from: Project, of: Clip, partId?: Id): 'text' | 'crop'
 
 /** The script of a clip, or why there is none. */
 export function scriptOf(from: Project, id: Id): string | ScriptProblem {
+  void loadedFonts.value
   try {
     return generateScript(from, id)
   } catch (error) {

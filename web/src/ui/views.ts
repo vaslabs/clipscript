@@ -13,6 +13,7 @@ import { whyNoScript } from '../script/why.ts'
 import { framed, framedId } from './cropping.ts'
 import * as finished from './finished.ts'
 import { type Music, openExtra } from './extras.ts'
+import { fetchFonts, fontsIn, loadedFonts } from './fonts.ts'
 import { missing } from './kept.ts'
 import { framesOf, type Shown } from './moments.ts'
 import { chosenPlace, effectsIn, openEffect, scriptOf } from './panel.ts'
@@ -182,6 +183,8 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
     const { parts, font } = engine ?? await (loading ??= load())
     const unopened = extras.filter((one) => !opened.has(one.id))
     if (unopened.length) await openAll(unopened, parts)
+    const fonts = fontsIn([of]).filter((one) => !loadedFonts.peek().has(one))
+    if (fonts.length && (await fetchFonts(fonts)).length) throw new NotLoaded()
     if (mine !== round || view.value !== 'clip') return
     for (const id of opened.keys()) if (!from.media.some((one) => one.id === id)) opened.delete(id)
 
@@ -275,7 +278,7 @@ effect(() => {
     return
   }
   const [from, of] = [project.value, clip.value]
-  void [missing.value, openEffect.value, selected.value, framedId.value]
+  void [missing.value, openEffect.value, selected.value, framedId.value, loadedFonts.value]
   untracked(() => {
     if (!file || !from || !of) return forget()
     // Without cuts there is nothing to show.

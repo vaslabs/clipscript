@@ -8,7 +8,7 @@ import { askPython, caption, type Case, CASES } from '../reference/captions.ts'
 import { ROOT } from '../reference/command-line.ts'
 import { randomNumbers } from '../reference/random.ts'
 import { expect, test } from './fixtures.ts'
-import { openStudio } from './rendering.ts'
+import { FONT_FILES, openStudio } from './rendering.ts'
 
 type Captions = typeof import('../../src/render/caption.ts')
 
@@ -52,9 +52,6 @@ test('Chrome breaks lines as Python does, and puts captions in the same place', 
   expect(worst).toBeLessThan(0.02)
 })
 
-const FILES = { narrow: 'FiraSansExtraCondensed-Bold.ttf', comic: 'ComicRelief-Bold.ttf',
-  classic: 'Literata-Bold.ttf', retro: 'PressStart2P-Regular.ttf' }
-
 for (const font of FONTS) test(`so it does in ${font}, and what fits is the same`, async ({ page }) => {
   const random = randomNumbers(20270101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
@@ -69,7 +66,7 @@ for (const font of FONTS) test(`so it does in ${font}, and what fits is the same
   const usual = CASES.filter((_, i) => i % 3 === 0)
     .map((one): Case => ({ ...one, effect: { ...one.effect, font } }))
   const cases = [...usual, ...near]
-  await openStudio(page, { font: join(ROOT, 'assets/fonts', FILES[font]) })
+  await openStudio(page, { font: FONT_FILES[font] })
   const ours = await page.evaluate(async ({ given, name }) => {
     const { studio } = globalThis as unknown as { studio: typeof import('./render-page.ts') }
     const family = await studio.loadCaptionFont(await (await fetch('./font')).arrayBuffer(), name)

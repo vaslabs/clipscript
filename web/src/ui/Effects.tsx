@@ -12,6 +12,7 @@ import { Choice, Fields } from './Fields.tsx'
 import { cameByMouse, focusOn, focusRowOf } from './focus.ts'
 import { Icon } from './icons.tsx'
 import { broken, missingIn } from './kept.ts'
+import { loadedFonts } from './fonts.ts'
 import { clip, project, readOnly, selectedIndex } from './studio.ts'
 import { lengthText } from './words.ts'
 
@@ -152,6 +153,7 @@ function Row({ place, effects, index, moveBy }: {
   }, [focus])
   const now = project.value!
   const warning = orderWarning(clip.value!, effects, index)
+  void loadedFonts.value
   const problem = effectTrouble(now, place, effect.id)
   // While it is open, the reason is next to the words.
   const trouble = open ? null : problem

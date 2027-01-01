@@ -242,6 +242,7 @@ h1:focus, h2:focus { outline: none; }
 .f > .wrong, .f > .below { grid-column: 2; }
 .wrong { color: var(--bad); font-size: var(--f-s); overflow-wrap: anywhere; }
 .wrong:empty { display: none; }
+.fontname { width: 100%; justify-content: flex-start; }
 [aria-invalid] { border-color: var(--bad) !important; }
 .f input[type=range] { accent-color: var(--accent); height: 24px; margin: 0; }
 .f .amount { width: 58px; height: 28px; text-align: right; }

@@ -20,7 +20,17 @@ export async function fontBytes(font?: Font): Promise<ArrayBuffer> {
   if (!answer.ok) throw new Error("the caption font can't be loaded")
   return answer.arrayBuffer()
 }
-export const loadFont = async (font?: Font): Promise<string> => loadCaptionFont(await fontBytes(font), font)
+const fonts = new Map<Font | undefined, Promise<string>>()
+/** Loads it once, or again if that failed. */
+export function loadFont(font?: Font): Promise<string> {
+  let wait = fonts.get(font)
+  if (!wait) {
+    wait = fontBytes(font).then((bytes) => loadCaptionFont(bytes, font))
+    fonts.set(font, wait)
+    wait.catch(() => fonts.delete(font))
+  }
+  return wait
+}
 
 /** Where a part of the picture went when `from` was scaled to `to`. */
 const moved = (box: Box, from: Box, to: Box): Box => {

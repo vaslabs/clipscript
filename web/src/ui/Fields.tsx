@@ -2,6 +2,7 @@
 import { type ComponentChildren, Fragment } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Place } from '../model/edit.ts'
+import { DEFAULT_FONT_NAME, type Font, FONT_NAMES, FONTS } from '../model/fonts.ts'
 import { type Effect, POSITIONS, type Position, type Range } from '../model/project.ts'
 import {
   type Field, limitProblem, type NumberField, type Option, readValue, shownValue, stepOf,
@@ -10,6 +11,8 @@ import { formatTime } from '../model/time.ts'
 import { effectTrouble } from '../script/generate.ts'
 import { CropFields } from './Crop.tsx'
 import { letGo } from './focus.ts'
+import { failedFonts, fetchAllFonts, fetchFont, loadedFonts } from './fonts.ts'
+import { type Item, Menu } from './Menu.tsx'
 import { changeFile, giveTimes, moveEdge, set, typeInto } from './panel.ts'
 import { finishedTime, project, readOnly, selectedIndex } from './studio.ts'
 import { lengthText, typedTime } from './words.ts'
@@ -38,6 +41,7 @@ function One({ field, ...rest }: Props) {
     case 'words': return <Words {...rest} field={field} />
     case 'range': return <Times {...rest} field={field} />
     case 'color': return <Colors {...rest} field={field} />
+    case 'font': return <FontName {...rest} field={field} />
     case 'file': return <FileName {...rest} field={field} />
     case 'crop': return <CropFields effect={rest.effect} />
     case 'list': return <List {...rest} field={field} />
@@ -121,6 +125,7 @@ function Words({ effect, place, field }: Props) {
     box.current!.select()
   }, [wanted])
   // What was typed is kept, but there is no script until the words can be shown.
+  void loadedFonts.value
   const shown = problem ?? effectTrouble(project.value!, place, effect.id)
   return (
     <Line id={id} label={field.label} problem={shown}>
@@ -272,6 +277,29 @@ function Colors({ effect, place, field }: Props) {
           aria-label="Another color" class={COLORS.some((one) => one.value === value) ? '' : 'on'}
           onInput={(event) => choose(event.currentTarget.value)} />
       </div>
+    </Line>
+  )
+}
+
+/** The browser's name for a font once it is loaded, as `familyOf` in render/effects.ts. */
+const family = (font: Font) => `"Studio Caption ${font}", var(--font)`
+
+function FontName({ effect, place, field }: Props<Extract<Field, { kind: 'font' }>>) {
+  const value = valueOf(effect, 'font') as Font | undefined
+  const name = value ? FONT_NAMES[value] : DEFAULT_FONT_NAME
+  const choose = (font: Font | undefined) => { set(place, effect.id, 'font', font) }
+  const items = (): Item[] => [
+    { text: DEFAULT_FONT_NAME, font: '"Studio Caption", var(--font)', checked: !value, run: () => choose(undefined) },
+    ...FONTS.map((one) => ({ text: FONT_NAMES[one], font: family(one), checked: one === value, run: () => choose(one) })),
+  ]
+  return (
+    <Line id={idOf({ effect, place, field })} label={field.label}>
+      <Menu className="btn fontname" label={`Font: ${name}`} items={items} disabled={readOnly.value}
+        onOpen={() => { void fetchAllFonts() }}>
+        <span class="grow ell" style={{ fontFamily: value ? family(value) : undefined }}>{name}</span>
+      </Menu>
+      {value && failedFonts.value.has(value) && <p class="wrong" role="alert">This font didn't load, so
+        the text isn't checked. <button class="link" onClick={() => { void fetchFont(value) }}>Try again</button></p>}
     </Line>
   )
 }

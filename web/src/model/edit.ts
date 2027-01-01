@@ -11,6 +11,7 @@ import {
   finishSpan, fitEffects, type Id, lengthened, MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId,
   type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
 } from './project.ts'
+import type { Font } from './fonts.ts'
 import { cropsDiffer, cropShares, cropsOfVertical, cutsCanTake, isCropping, shapeAfter } from './picture.ts'
 import { bestPlace, inBestOrder } from './steps.ts'
 import {
@@ -355,8 +356,11 @@ export function addEffect(project: Project, place: Place, effect: Effect, at?: n
 }
 
 type Fields<E> = E extends Effect ? Partial<Omit<E, 'id' | 'type'>> : never
-/** New values for some of an effect's fields. `range: undefined` means the whole time. */
-export type EffectChanges = Fields<Effect> | { range?: Range | undefined }
+/**
+ * New values for some of an effect's fields. `range: undefined` means the whole time, and
+ * `font: undefined` the usual font.
+ */
+export type EffectChanges = Fields<Effect> | { range?: Range | undefined } | { font?: Font | undefined }
 
 export function changeEffect(project: Project, place: Place, effectId: Id,
   changes: EffectChanges): Project {
@@ -365,6 +369,7 @@ export function changeEffect(project: Project, place: Place, effectId: Id,
   const effect = { ...old, ...changes, id: old.id, type: old.type } as Effect
   if (effect.type === 'shake' && !effect.range) throw new EditError('Shake needs a time.')
   if (effect.type !== 'shake' && 'range' in effect && effect.range === undefined) delete effect.range
+  if (effect.type === 'text' && effect.font === undefined) delete effect.font
   const tidy = tidyEffect(effect)
   if (sameValues(tidy, old)) return project
   const next = replaced(effects, tidy)
