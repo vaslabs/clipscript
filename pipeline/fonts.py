@@ -67,9 +67,12 @@ def check_file(path):
     def wrong(reason):
         return FontError(f"{path.name} {reason}")
 
-    if path.stat().st_size > MAX_SIZE:
-        raise wrong("is over 20 MB")
-    data = path.read_bytes()
+    try:
+        if path.stat().st_size > MAX_SIZE:
+            raise wrong("is over 20 MB")
+        data = path.read_bytes()
+    except OSError:
+        raise wrong("can't be read") from None
     if data[:4] in (b"wOFF", b"wOF2"):
         raise wrong("is a web font. Use a .ttf or .otf file")
     if data[:4] == b"ttcf":
@@ -82,15 +85,22 @@ def check_file(path):
         if b"fvar" in tables:
             raise wrong("is a variable font. Use a file with one weight, such as MyFont-Bold.ttf")
         # A browser would show these in their own colors, and Pillow wouldn't.
-        if {b"COLR", b"CBDT", b"sbix"} & set(tables) or not {b"glyf", b"CFF "} & set(tables):
+        if {b"COLR", b"CBDT", b"sbix", b"SVG "} & set(tables) or not {b"glyf", b"CFF "} & set(tables):
             raise wrong("has letters in color or as pictures. Captions need plain outlines")
         if not {b"head", b"hhea", b"hmtx", b"maxp", b"cmap"} <= set(tables) or not characters(path):
             raise ValueError
-        ImageFont.truetype(str(path), 40).getlength("A")
+        load(path, 40).getlength("A")
     except FontError:
         raise
     except (ValueError, KeyError, struct.error, OSError):
         raise wrong("is damaged or isn't a font") from None
+
+
+def load(path, size):
+    """Opens a font for drawing. Pillow's `truetype` would look for an installed font with the
+    same file name if it can't open this one.
+    """
+    return ImageFont.FreeTypeFont(str(path), size)
 
 
 def _tables(data):
@@ -147,13 +157,14 @@ def _format_4(data, start):
         total += max(0, last - first + 1)
         if total > _MAX_CODES:
             raise ValueError("too many characters")
-        for code in range(first, last + 1):
+        # U+FFFF only marks the end, and its offset may lead nowhere.
+        for code in range(first, min(last, 0xFFFE) + 1):
             glyph = code
             if offset:
                 place = offsets + at + offset + 2 * (code - first)
                 glyph = struct.unpack_from(">H", data, place)[0]
                 if not glyph:
                     continue
-            if (glyph + delta) & 0xFFFF and code != 0xFFFF:
+            if (glyph + delta) & 0xFFFF:
                 codes.add(code)
     return frozenset(codes)

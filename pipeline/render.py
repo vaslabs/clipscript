@@ -4,9 +4,9 @@ import unicodedata
 from dataclasses import dataclass, replace
 from functools import cache
 
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw
 
-from pipeline.fonts import DEFAULT_FONT, FONTS, find
+from pipeline.fonts import DEFAULT_FONT, FONTS, find, load
 from pipeline.timeline import ScriptError
 
 FONT = FONTS[DEFAULT_FONT].path
@@ -62,7 +62,7 @@ def _draw(lines, size, style):
 
 @cache
 def _font(size, name=DEFAULT_FONT):
-    return ImageFont.truetype(str(find(name).path), size)
+    return load(find(name).path, size)
 
 
 def _outline(color):

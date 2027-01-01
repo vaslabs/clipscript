@@ -371,7 +371,7 @@ describe('import', () => {
   })
 
   test('an invalid or newer project says so', async () => {
-    const newer = zipped({ 'project.json': strToU8(JSON.stringify({ ...goal(), version: 3 })) })
+    const newer = zipped({ 'project.json': strToU8(JSON.stringify({ ...goal(), version: 4 })) })
     await expect(importZip(newer)).rejects.toThrow('made by a newer version')
     const broken = zipped({ 'project.json': strToU8(JSON.stringify({ ...goal(), clips: 3 })) })
     await expect(importZip(broken)).rejects.toThrow(ProjectError)

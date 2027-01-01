@@ -41,7 +41,7 @@ export function fontProblem(font: ArrayBuffer): string | null {
     // Browsers and Pillow would choose the weight and other settings differently.
     if (tables.has('fvar')) return 'is a variable font. Use a file with one weight, such as MyFont-Bold.ttf'
     // A browser would show these in their own colors, and Pillow wouldn't.
-    if (['COLR', 'CBDT', 'sbix'].some((one) => tables.has(one)) || !tables.has('glyf') && !tables.has('CFF '))
+    if (['COLR', 'CBDT', 'sbix', 'SVG '].some((one) => tables.has(one)) || !tables.has('glyf') && !tables.has('CFF '))
       return 'has letters in color or as pictures. Captions need plain outlines'
     const complete = ['head', 'hhea', 'hmtx', 'maxp', 'cmap'].every((one) => tables.has(one))
     return complete && readCharacters(font).size ? null : damaged

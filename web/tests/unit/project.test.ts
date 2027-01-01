@@ -39,7 +39,7 @@ test('unknown fields are dropped everywhere', () => {
 })
 
 test('a newer version is refused with the reason', () => {
-  expect(refusal((p) => { p.version = 3 })).toContain('made by a newer version')
+  expect(refusal((p) => { p.version = 4 })).toContain('made by a newer version')
   // Even if everything else has changed too.
   expect(() => parseProject({ format: 'clipscript-project', version: 9 }))
     .toThrow('made by a newer version')
@@ -276,7 +276,8 @@ test('a font makes a project that older versions of Studio refuse instead of dro
 
 test('a font of their own needs its file, with a name that a script takes for a font', () => {
   const project = { ...goal(), media: [...goal().media, mine] }
-  expect(toStore(project).version).toBe(2)
+  // The version before reads 2, but would call the project damaged.
+  expect(toStore(project).version).toBe(3)
   project.clips[0]!.parts[0]!.effects.push(text('f', 'Hi', { font: 'mine' }))
   expect(parseProject(structuredClone(toStore(project)))).toEqual(project)
   const wrong = (change: (media: Media) => void) => {

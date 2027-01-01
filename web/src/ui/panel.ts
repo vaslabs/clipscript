@@ -16,8 +16,8 @@ import type { Extra } from '../media/facts.ts'
 import { filesOf, saveFile } from '../store/db.ts'
 import { choose, type Chosen, mediaKind } from './files.ts'
 import * as finished from './finished.ts'
-import { fetchFont, loadedFonts } from './fonts.ts'
-import { noteFile, unstored } from './kept.ts'
+import { loadedFonts } from './fonts.ts'
+import { broken, missing, noteFile, unstored } from './kept.ts'
 import { textNews } from './news.ts'
 import * as player from './player.ts'
 import { lostSides, shaped, type Shaping } from './shape.ts'
@@ -222,6 +222,11 @@ export async function uploadFont(place: Place, id: Id): Promise<string | null> {
 }
 
 async function giveFont(place: Place, id: Id, file: File): Promise<string | null> {
+  const there = mediaNamed(project.value!, file.name)
+  if (there?.kind === 'font' && (missing.value.has(there.id) || broken.value.has(there.id))) {
+    const problem = await restore(there, file)
+    return problem ?? change((from) => changeEffect(from, place, id, { font: mediaNamed(from, file.name)!.id }))
+  }
   const isFirst = !project.value!.media.some((one) => one.kind === 'font')
   const media = await keep(file, 'font')
   const problem = change((from) => {
@@ -259,12 +264,17 @@ function swapped(from: Project, gone: Media, media: Media): Project {
  * gets an id of its own, so that undo leads back to the missing one.
  */
 export async function bringBack(gone: Media): Promise<string | null> {
+  try {
+    const projectId = project.value!.id
+    const chosen = await choose(gone.kind === 'recording' ? 'music' : gone.kind)
+    return chosen && project.value?.id === projectId ? await restore(gone, chosen.file) : null
+  } catch (error) { return explain(error) }
+}
+
+async function restore(gone: Media, file: File): Promise<string | null> {
   const kind = gone.kind === 'recording' ? 'music' : gone.kind
   try {
     const projectId = project.value!.id
-    const chosen = await choose(kind)
-    if (!chosen) return null
-    const { file } = chosen
     const same = file.name === gone.name && file.size === gone.size
     const { factsOf } = await import('../media/facts.ts')
     const media: Media = {
@@ -277,7 +287,6 @@ export async function bringBack(gone: Media): Promise<string | null> {
     const swap = project.value
     const { id } = mediaNamed(project.value, media.name)!
     await saveFile({ mediaId: id, projectId, file }).then(() => noteFile(id), () => noteFile(id, file))
-    if (kind === 'font') void fetchFont(id)
     say(file.name === gone.name ? `${file.name} is here again.` : `${file.name} takes the place of ${gone.name}.`,
       { undo: !same && project.value === swap })
     sayUnstored({ ...media, id })

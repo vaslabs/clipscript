@@ -128,7 +128,7 @@ can't use the file. It never accepts a font that the command line refuses.
 - A text may have a `font`: the name of a built-in font, or the id of an uploaded file. Without
   one it is the default, so old projects open unchanged.
 - Uploads are a new kind of media, `font`.
-- A project is saved as version 2 only while a text has a font or a font was uploaded *(call)*.
+- A project is saved as version 2 while a text has a built-in font, and as version 3 while a font was uploaded, because the version with the five fonts already reads 2 *(call)*.
   A Studio tab left open from before the update then asks to reload the page. With version 1 it
   would open the project, drop the fonts and save it without them. All others stay at version 1.
 - Importing checks these like everything else in a project.

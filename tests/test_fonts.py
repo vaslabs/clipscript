@@ -1,3 +1,4 @@
+import os
 import shutil
 import tempfile
 import time
@@ -5,11 +6,12 @@ import unicodedata
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from pipeline.fonts import FONTS, MAX_SIZE, FontError, check_file
 from pipeline.render import _check_characters, _font, layout
 from pipeline.timeline import Caption, ScriptError
-from tests.font_files import BAD, GOOD
+from tests.font_files import BAD, FINE, GOOD, broken_head
 
 # All modern Greek. The three left out are not characters.
 GREEK = [chr(code) for code in range(0x384, 0x3CF) if code not in (0x38B, 0x38D, 0x3A2)]
@@ -146,6 +148,30 @@ class Files(unittest.TestCase):
                     check_file(path)
                 self.assertEqual(str(caught.exception), f"My Font.ttf {reason}")
                 self.assertLess(time.monotonic() - start, 2)
+
+    def test_rare_ones_that_can_be_used(self):
+        for name, data in FINE.items():
+            with self.subTest(name):
+                check_file(self.file(data, f"{name}.ttf"))
+
+    def test_an_installed_font_of_the_same_name_is_never_used_instead(self):
+        installed = self.folder / "share" / "fonts"
+        installed.mkdir(parents=True)
+        shutil.copy(GOOD, installed / "My Font.ttf")
+        path = self.file(broken_head())
+        with mock.patch.dict(os.environ, {"XDG_DATA_DIRS": str(installed.parent),
+                                          "XDG_DATA_HOME": str(installed.parent)}):
+            with self.assertRaisesRegex(FontError, "^My Font.ttf is damaged or isn't a font$"):
+                check_file(path)
+            with self.assertRaises(OSError):
+                _font(40, path)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_a_file_that_may_not_be_read(self):
+        path = self.file(GOOD.read_bytes())
+        path.chmod(0)
+        with self.assertRaisesRegex(FontError, "^My Font.ttf can't be read$"):
+            check_file(path)
 
     def test_too_big(self):
         path = self.file(b"")

@@ -36,6 +36,22 @@ AGAIN_4 = (struct.pack(">HHHHI", 0, 1, 3, 1, 12)
            + struct.pack(">H", 0xFFFE) * _AGAIN_4 + bytes(2) + bytes(2 * _AGAIN_4)
            + struct.pack(">H", 1) * _AGAIN_4 + bytes(2 * _AGAIN_4))
 
+# Some font makers write 0xFFFF as the offset of the last segment, which means nothing.
+LAST = (struct.pack(">HHHHI", 0, 1, 3, 1, 12) + struct.pack(">HHHHHHH", 4, 32, 0, 4, 0, 0, 0)
+        + struct.pack(">HHHHHHHHH", 0x5A, 0xFFFF, 0, 0x41, 0xFFFF, 0, 1, 0, 0xFFFF))
+FINE = {"good": GOOD.read_bytes(), "last segment": with_characters(LAST)}
+
+
+def broken_head():
+    """Its tables look right, but FreeType can't open it."""
+    data = bytearray(GOOD.read_bytes())
+    for at in range(12, 12 + 16 * struct.unpack_from(">H", data, 4)[0], 16):
+        name, _, start, length = struct.unpack_from(">4sIII", data, at)
+        if name == b"head":
+            data[start:start + length] = bytes(length)
+    return bytes(data)
+
+
 DAMAGED = "is damaged or isn't a font"
 # What is in the file, and what is said about it after its name.
 BAD = {
@@ -55,6 +71,8 @@ BAD = {
                    "holds several fonts. Use a file with one font"),
     "color": (renamed(b"name", b"COLR"),
               "has letters in color or as pictures. Captions need plain outlines"),
+    "color drawings": (renamed(b"name", b"SVG "),
+                       "has letters in color or as pictures. Captions need plain outlines"),
     "pictures": (renamed(b"glyf", b"CBDT"),
                  "has letters in color or as pictures. Captions need plain outlines"),
 }

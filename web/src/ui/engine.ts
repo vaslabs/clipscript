@@ -7,7 +7,7 @@ import RETRO from '../../../assets/fonts/PressStart2P-Regular.ttf?url'
 import type { BuiltIn, Font } from '../model/fonts.ts'
 import type { Id, Position } from '../model/project.ts'
 import { canvasMeasure, layoutCaption } from '../render/caption.ts'
-import { fontProblem } from '../render/characterTable.ts'
+import { fontProblem, MAX_FONT } from '../render/characterTable.ts'
 import { familyOf, loadCaptionFont, newCanvas } from '../render/effects.ts'
 import type { Box, RenderPlan } from '../render/plan.ts'
 
@@ -26,7 +26,8 @@ const fonts = new Map<Font | undefined, Promise<string>>()
 export function loadFont(font?: Font, own?: File): Promise<string> {
   let wait = fonts.get(font)
   if (!wait) {
-    wait = own ? own.arrayBuffer().then((bytes) => {
+    // One from a zip may be huge, so it isn't read then.
+    wait = own ? (own.size > MAX_FONT ? Promise.reject(new Error(`${own.name} is over 20 MB`)) : own.arrayBuffer()).then((bytes) => {
       // It may come from a zip that others made.
       const problem = fontProblem(bytes)
       if (problem) throw new Error(`${own.name} ${problem}`)

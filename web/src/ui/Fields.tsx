@@ -12,6 +12,7 @@ import { effectTrouble } from '../script/generate.ts'
 import { CropFields } from './Crop.tsx'
 import { letGo } from './focus.ts'
 import { failedFonts, fetchAllFonts, fetchFont, loadedFonts } from './fonts.ts'
+import { missing } from './kept.ts'
 import { type Item, Menu } from './Menu.tsx'
 import { changeFile, giveTimes, moveEdge, set, typeInto, uploadFont } from './panel.ts'
 import { finishedTime, project, readOnly, selectedIndex } from './studio.ts'
@@ -286,7 +287,8 @@ const family = (font: Font) => `"Studio Caption ${font}", var(--font)`
 
 function FontName({ effect, place, field }: Props<Extract<Field, { kind: 'font' }>>) {
   const value = valueOf(effect, 'font') as Font | undefined
-  const files = project.value!.media.filter((one) => one.kind === 'font')
+  const files = project.value!.media.filter((one) =>
+    one.kind === 'font' && (one.id === value || !missing.value.has(one.id)))
   const name = fontName(value, files)
   const [problem, setProblem] = useState<string | null>(null)
   const choose = (font: Font | undefined) => { setProblem(set(place, effect.id, 'font', font)) }

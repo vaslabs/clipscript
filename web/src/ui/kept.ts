@@ -23,7 +23,8 @@ export function noteFile(id: Id, held?: File): void {
 const extras = (project: Project) => withoutSpareFonts(project).media.filter((one) => one.kind !== 'recording')
 
 export const unstoredIn = (project: Project | null): Media[] =>
-  project ? extras(project).filter((one) => unstored.value.has(one.id)) : []
+  // Also fonts that no text uses now, as they would be gone from the list.
+  project ? project.media.filter((one) => one.kind !== 'recording' && unstored.value.has(one.id)) : []
 export const missingIn = (project: Project): Media[] =>
   extras(project).filter((one) => missing.value.has(one.id))
 

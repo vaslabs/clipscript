@@ -5,25 +5,27 @@ import { expect, test } from 'vitest'
 import { fontProblem, MAX_FONT } from '../../src/render/characterTable.ts'
 import { ROOT, temporaryFolder, tool } from './command-line.ts'
 
-test('font files that are refused', async () => {
+test('font files that are refused, and rare ones that are not', async () => {
   const folder = temporaryFolder()
   folder.make()
   try {
     const { ok, output } = await tool('run-python.sh', ['-c', `import json, sys
 from pathlib import Path
 from pipeline.fonts import FontError, check_file
-from tests.font_files import BAD
+from tests.font_files import BAD, FINE
 found = []
-for i, (name, (data, _)) in enumerate(BAD.items()):
+files = {name: data for name, (data, _) in BAD.items()} | FINE
+for i, (name, data) in enumerate(files.items()):
     path = Path(sys.argv[1]) / f"{i}.ttf"
     path.write_bytes(data)
     try:
         check_file(path)
+        found.append([name, None])
     except FontError as error:
         found.append([name, str(error).removeprefix(path.name + " ")])
 print(json.dumps(found))`, folder.path])
     expect(ok, output).toBe(true)
-    const python = JSON.parse(output) as [string, string][]
+    const python = JSON.parse(output) as [string, string | null][]
     expect(python.length).toBeGreaterThan(12)
     const start = performance.now()
     const ours = python.map(([name], i) =>

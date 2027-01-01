@@ -599,11 +599,11 @@ export function parseProject(value: unknown): Project {
   const from = (typeof value === 'object' && value !== null ? value : {}) as Fields
   if (from.format !== 'clipscript-project')
     throw new ProjectError('This is not a Clipscript Studio project.')
-  if (typeof from.version === 'number' && from.version > 2)
+  if (typeof from.version === 'number' && from.version > 3)
     throw new ProjectError('This project was made by a newer version of Clipscript Studio. '
       + 'Reload the page to get the latest version, then try again.')
   const read = new Reader('')
-  if (from.version !== 1 && from.version !== 2) read.fail('The version is not valid.')
+  if (from.version !== 1 && from.version !== 2 && from.version !== 3) read.fail('The version is not valid.')
   const media = read.list(from.media, 'files')
     .map((one, i) => readMedia(one, new Reader(`file ${i + 1}`)))
   const clips = read.list(from.clips, 'clips')
@@ -625,10 +625,12 @@ const hasFont = (effects: readonly Effect[]) => effects.some((one) => one.type =
 
 /**
  * A project as it is stored. Older versions of Studio, perhaps still open in another tab, would
- * drop the fonts of texts and save the project without them. They refuse version 2 instead.
+ * drop the fonts of texts and save the project without them. They refuse version 2 instead, and
+ * those that know only the built-in fonts refuse version 3.
  */
-export function toStore(project: Project): Omit<Project, 'version'> & { version: 1 | 2 } {
-  const needed = project.media.some((one) => one.kind === 'font') || project.clips.some(({ finish, parts }) =>
+export function toStore(project: Project): Omit<Project, 'version'> & { version: 1 | 2 | 3 } {
+  if (project.media.some((one) => one.kind === 'font')) return { ...project, version: 3 }
+  const needed = project.clips.some(({ finish, parts }) =>
     hasFont(finish) || parts.some((one) => hasFont(one.effects)))
   return needed ? { ...project, version: 2 } : project
 }

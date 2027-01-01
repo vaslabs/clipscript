@@ -63,8 +63,12 @@ export async function fetchAllFonts(): Promise<void> {
   await Promise.all([fetchFonts([...FONTS, ...own]), import('./engine.ts').then((engine) => engine.loadFont()).catch(console.warn)])
 }
 
-// Not again after every edit if it failed. Whoever needs it tries once more.
+const gone = (font: Font) => missing.value.has(font) || broken.value.has(font)
+
+// Not again after every edit if it failed. Whoever needs it tries once more. Someone's own font is
+// tried again once its file is back.
 effect(() => {
   const clips = project.value?.clips
-  if (clips) void fetchFonts(fontsIn(clips).filter((one) => !failedFonts.peek().has(one)))
+  if (clips) void fetchFonts(fontsIn(clips).filter((one) =>
+    !failedFonts.peek().has(one) || !isBuiltIn(one) && !gone(one)))
 })

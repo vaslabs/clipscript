@@ -1,5 +1,5 @@
 /** Using a font file of one's own. */
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -123,10 +123,8 @@ test('a font that is dropped goes to the open text, and needs one', async ({ pag
   await expect(row(page, 'Text').getByText('The font Δικό μου.ttf has no character 🎉.')).toBeVisible()
 })
 
-test('a font that is missing after an import is said, and can be chosen again', async ({ page }) => {
-  await write(page, 'ΓΚΟΛ')
-  await upload(page, own)
-  await expect(font(page)).toHaveAccessibleName('Font: Δικό μου.ttf')
+/** Opens its zip again, without the font. */
+async function importWithoutFont(page: Page) {
   const zip = await exported(page)
   run('zip', ['-q', '-d', zip, 'Δικό μου.ttf'])
   await page.getByTestId('file').setInputFiles(zip)
@@ -135,6 +133,30 @@ test('a font that is missing after an import is said, and can be chosen again', 
   await page.getByTestId('file').setInputFiles(recording)
   await cuts(page).nth(1).click()
   await expect(row(page, 'Text').locator('.note')).toContainText('Δικό μου.ttf is missing.')
+}
+
+test('a missing font can also be uploaded again from the list, with another date', async ({ page }) => {
+  await write(page, 'Goal 🎉')
+  await upload(page, own)
+  await expect(font(page)).toHaveAccessibleName('Font: Δικό μου.ttf')
+  await panel(page).getByRole('textbox', { name: 'Words' }).fill('Goal')
+  await importWithoutFont(page)
+  await openRow(page, 'Text')
+  const again = join(mkdtempSync(join(folder, 'again-')), basename(own))
+  copyFileSync(own, again)
+  utimesSync(again, 1000, 1000)
+  await upload(page, again)
+  await expect(font(page)).toHaveAccessibleName('Font: Δικό μου.ttf')
+  await page.getByRole('tab', { name: 'Script' }).click()
+  await expect(panel(page)).toContainText('Δικό μου.ttf')
+  await expect(panel(page)).not.toContainText('Not checked')
+})
+
+test('a font that is missing after an import is said, and can be chosen again', async ({ page }) => {
+  await write(page, 'ΓΚΟΛ')
+  await upload(page, own)
+  await expect(font(page)).toHaveAccessibleName('Font: Δικό μου.ttf')
+  await importWithoutFont(page)
   await press(page, 'p')
   await expect(message(page)).toContainText('Missing here: Δικό μου.ttf.')
   await page.getByRole('tab', { name: 'Script' }).click()
