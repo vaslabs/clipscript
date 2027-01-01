@@ -53,7 +53,8 @@ them meaning (`def`, `defn`, `->`) while running them, so nobody else can reuse 
 | `time`, `length` | `seconds` |
 
 Every node except the script has a `type`, and may have `at`: its `[line, column]` in the
-source. Generated nodes leave `at` out.
+source. Definitions and calls may also have `name_at`, the position of their name, because
+some mistakes are about the name and some about the whole. Generated nodes leave both out.
 
 `(-> rec (cut [00:01 00:03]) vertical)` becomes:
 
@@ -80,8 +81,8 @@ source. Generated nodes leave `at` out.
 
 ## What changes for existing scripts
 Videos stay the same, and so does the wording of messages. Two small differences:
-- Mistakes of shape are found first, so a script with several mistakes may report another
-  one first.
+- A script with several mistakes may report another one first. Mistakes of shape are now
+  found before all others.
 - A message about the result of a whole `(-> ...)` points at its last step instead of at
   the `->`.
 
