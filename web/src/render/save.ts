@@ -10,6 +10,7 @@ import {
   EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget, type StreamTargetChunk,
 } from 'mediabunny'
 import { Recording } from '../media/source.ts'
+import type { Font } from '../model/fonts.ts'
 import type { Id, Project } from '../model/project.ts'
 import type { Problem } from './draw.ts'
 import { planClip, type RenderPlan, silences, type SoundPlan } from './plan.ts'
@@ -35,6 +36,8 @@ export type SaveRequest = {
   }
   /** The bytes of Montserrat Bold. */
   font: ArrayBuffer
+  /** Those of the other fonts that its texts use. */
+  fonts?: ReadonlyMap<Font, ArrayBuffer>
   /**
    * A new, empty file in the browser's own storage (OPFS), for the video to be downloaded from.
    * Any other is refused untouched. Whoever made it also deletes it. Null keeps the video in memory.
@@ -244,8 +247,8 @@ function startWorker(request: SaveRequest, plan: RenderPlan, more: Pick<PictureJ
     broken(new Error(event.message || 'the worker stopped'))
   })
   worker.addEventListener('messageerror', () => broken(new Error('a message was lost')))
-  const { project, clipId, files, font } = request
-  const job: PictureJob = { project, clipId, font, recordings: files.recordings, logos: files.logos,
+  const { project, clipId, files, font, fonts } = request
+  const job: PictureJob = { project, clipId, font, fonts: fonts ?? new Map(), recordings: files.recordings, logos: files.logos,
     bitrate: bitrateOf(plan), ...more }
   worker.postMessage({ type: 'start', job } satisfies ToWorker)
   return worker

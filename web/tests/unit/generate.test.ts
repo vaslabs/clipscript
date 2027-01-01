@@ -1,3 +1,4 @@
+import { makeRuler, setRuler } from '../../src/render/rulers.ts'
 import { expect, test } from 'vitest'
 import type { Effect, Project } from '../../src/model/project.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../../src/script/generate.ts'
@@ -136,6 +137,17 @@ test('no script is made that the command line would refuse', () => {
   const ancient = goal()
   ancient.clips[0]!.finish.push(text('x', 'τᾶν'))
   expect(problem(ancient)).toBe('the caption font has no character ᾶ')
+})
+
+test('a font is an option, and its own characters count', () => {
+  expect(steps(text('t', 'Hi', { font: 'comic', size: 'big', color: '#ffd400' })))
+    .toEqual(['(text "Hi" :big :comic "#ffd400")'])
+  // Nothing is known yet about a font that isn't loaded.
+  expect(troubleWith(text('t', 'Hi 🎉', { font: 'retro' }))).toBeNull()
+  setRuler('retro', makeRuler(new Set([72, 105]), (word) => ({ width: word.length, up: 1, down: 0 })))
+  expect(troubleWith(text('t', 'Hi', { font: 'retro' }))).toBeNull()
+  expect(troubleWith(text('t', 'Hi 🎉', { font: 'retro' }))).toBe('The font Retro has no character 🎉.')
+  expect(troubleWith(text('t', 'Hi '.repeat(30000), { font: 'retro' }))).toBe('The caption is too long to fit in the frame.')
 })
 
 test('Greek can be used, but not with ancient accents', () => {

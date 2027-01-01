@@ -1,19 +1,36 @@
 /** What the finished clip on screen needs. It is loaded the first time that someone asks for it. */
-import FONT from '../../../assets/fonts/Montserrat-Bold.otf?url'
+import COMIC from '../../../assets/fonts/ComicRelief-Bold.ttf?url'
+import NARROW from '../../../assets/fonts/FiraSansExtraCondensed-Bold.ttf?url'
+import CLASSIC from '../../../assets/fonts/Literata-Bold.ttf?url'
+import MONTSERRAT from '../../../assets/fonts/Montserrat-Bold.otf?url'
+import RETRO from '../../../assets/fonts/PressStart2P-Regular.ttf?url'
+import type { Font } from '../model/fonts.ts'
 import type { Id, Position } from '../model/project.ts'
 import { canvasMeasure, layoutCaption } from '../render/caption.ts'
-import { loadCaptionFont, newCanvas } from '../render/effects.ts'
+import { familyOf, loadCaptionFont, newCanvas } from '../render/effects.ts'
 import type { Box, RenderPlan } from '../render/plan.ts'
 
 export { Preview } from '../render/preview.ts'
 export { openMusic } from '../render/sound.ts'
 
-export async function fontBytes(): Promise<ArrayBuffer> {
-  const answer = await fetch(FONT)
+const FILES: Record<Font, string> = { narrow: NARROW, comic: COMIC, classic: CLASSIC, retro: RETRO }
+
+export async function fontBytes(font?: Font): Promise<ArrayBuffer> {
+  const answer = await fetch(font ? FILES[font] : MONTSERRAT)
   if (!answer.ok) throw new Error("the caption font can't be loaded")
   return answer.arrayBuffer()
 }
-export const loadFont = async (): Promise<string> => loadCaptionFont(await fontBytes())
+const fonts = new Map<Font | undefined, Promise<string>>()
+/** Loads it once, or again if that failed. */
+export function loadFont(font?: Font): Promise<string> {
+  let wait = fonts.get(font)
+  if (!wait) {
+    wait = fontBytes(font).then((bytes) => loadCaptionFont(bytes, font))
+    fonts.set(font, wait)
+    wait.catch(() => fonts.delete(font))
+  }
+  return wait
+}
 
 /** Where a part of the picture went when `from` was scaled to `to`. */
 const moved = (box: Box, from: Box, to: Box): Box => {
@@ -24,12 +41,13 @@ const moved = (box: Box, from: Box, to: Box): Box => {
 
 /** The texts on a frame and where they are, as shares of the picture. The top one comes last. */
 export function textsOn(plan: RenderPlan, n: number, font: string): { id: Id; box: Box }[] {
-  const measure = canvasMeasure(newCanvas(1, 1), font)
+  const canvas = newCanvas(1, 1)
   let found: { id: Id; box: Box }[] = []
   let size = { width: plan.width, height: plan.height }
   for (const step of plan.frameAt(n).steps) {
     if (step.type === 'text')
-      found.push({ id: step.id, box: layoutCaption(step, step.width, step.height, measure) })
+      found.push({ id: step.id, box: layoutCaption(step, step.width, step.height,
+        canvasMeasure(canvas, familyOf(step.font, font))) })
     // What comes after a text also moves it.
     const whole = { x: 0, y: 0, ...size }
     const after = 'width' in step ? { x: 0, y: 0, width: step.width, height: step.height } : whole

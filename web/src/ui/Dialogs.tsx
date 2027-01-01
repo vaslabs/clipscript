@@ -1,10 +1,12 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { type Font, FONT_NAMES } from '../model/fonts.ts'
 import { type Media, ProjectError } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
 import { kindAt, whyNoScript } from '../script/why.ts'
 import { openExtra } from './extras.ts'
+import { fetchFonts, fontsIn } from './fonts.ts'
 import { broken, listed, missingIn } from './kept.ts'
 import { scriptOf, showSpot, spotsOf } from './panel.ts'
 import { SaveVideo } from './SaveVideo.tsx'
@@ -86,6 +88,11 @@ function About() {
         <li><b>Montserrat</b> is the font of texts, with Greek letters from <b>Open Sans</b>. SIL Open
           Font Licence 1.1. Licences: <Out to="licence-montserrat.txt">Montserrat</Out> · <Out
           to="licence-opensans.txt">Open Sans</Out></li>
+        <li><b>Narrow</b> is Fira Sans Extra Condensed, <b>Comic</b> is Comic Relief, <b>Classic</b> is
+          Literata and <b>Retro</b> is Press Start 2P. SIL Open Font Licence 1.1.
+          Licences: <Out to="licence-firasans.txt">Fira Sans</Out> · <Out
+          to="licence-comicrelief.txt">Comic Relief</Out> · <Out
+          to="licence-literata.txt">Literata</Out> · <Out to="licence-pressstart2p.txt">Press Start 2P</Out></li>
         <li><Out to="licences.txt">Licences of everything else inside</Out></li>
       </ul>
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>
@@ -195,7 +202,7 @@ function ExportZip() {
   const [share, setShare] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const cancel = useRef(new AbortController())
-  const [done, setDone] = useState<(ExportResult & { handed: Handed }) | null>(null)
+  const [done, setDone] = useState<(ExportResult & { handed: Handed; unchecked: Font[] }) | null>(null)
   const started = useRef(false)
 
   const start = async () => {
@@ -215,13 +222,15 @@ function ExportZip() {
       const free = await freeRoom()
       if (free !== null && free < needed) throw new DOMException('too little room', 'QuotaExceededError')
       draft = await newDraft('.zip')
+      // Their texts are only checked once they are here.
+      const unchecked = await fetchFonts(fontsIn(current.clips))
       const result = await exportZip(current, fileFor, {
         includeRecording: include, onProgress: setShare, signal,
         ...(draft && { writable: await draft.handle.createWritable() }),
       })
       wasExported(current)
       const handed = handOver(result.blob ?? await draft!.handle.getFile(), `${safeName(current.name)}.zip`, draft)
-      if (result.skipped.length || result.missing.length) setDone({ ...result, handed })
+      if (result.skipped.length || result.missing.length || unchecked.length) setDone({ ...result, handed, unchecked })
       else {
         close()
         sayHanded(handed)
@@ -246,6 +255,8 @@ function ExportZip() {
       <InDownloads handed={done.handed} />
       {done.missing.length > 0 && <p class="hint">Not inside, because the browser couldn't read
         them: {done.missing.map((one) => one.name).join(', ')}.</p>}
+      {done.unchecked.length > 0 && <p class="hint">Not checked, because their fonts didn't load: texts
+        in {done.unchecked.map((one) => FONT_NAMES[one]).join(', ')}. The script says so if one doesn't fit.</p>}
       {done.skipped.length > 0 && <NoScript all />}
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>
     </Box>

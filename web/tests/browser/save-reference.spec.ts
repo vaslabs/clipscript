@@ -56,6 +56,11 @@ const CASES: Compared[] = [
     { id: 's', type: 'slow', factor: 0.4, range: { start: 2, end: 2.5 } },
     { id: 'z', type: 'zoom', amount: 2, position: 'right', range: { start: 2.2, end: 3.1 } },
     text('t', 'Skill issue', { range: { start: 2.3, end: 3.5 } })])] },
+  { name: 'fonts', parts: [cut('moving', 1, 2.5, [
+    text('a', 'ΓΚΟΛ! Skill issue', { font: 'narrow', position: 'top', animation: 'none' }),
+    text('b', 'Τι απόκρουση', { font: 'comic', position: 'center', animation: 'none', color: '#ffd400' })]),
+  cut('moving', 4, 5.5, [text('c', 'Γιάννης Ώρα', { font: 'classic', position: 'top', animation: 'typewriter' }),
+    text('d', 'ΓΚΟΛ 2-1', { font: 'retro', animation: 'none', size: 'big' })])] },
   { name: 'rates', parts: [cut('tv', 1, 3), cut('moving', 2, 4), cut('tv', 5, 6.5)] },
   { name: 'reel', stretched: true, parts: [
     cut('moving', 1, 3, [text('t', 'Skill issue', { range: { start: 1.5, end: 2.8 }, color: '#ffd400' })]),

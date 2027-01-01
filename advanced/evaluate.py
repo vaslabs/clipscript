@@ -8,6 +8,7 @@ from advanced import video as videos
 from advanced.parser import parse
 from advanced.reader import Keyword, LangError, Length, Node, Time
 from advanced.video import Range, Video
+from pipeline.fonts import DEFAULT_FONT, FONTS
 from pipeline.media import check_sound, probe
 from pipeline.timeline import ANIMATIONS, ScriptError, parse_color
 
@@ -323,7 +324,8 @@ def _fade_out(call):
 _TEXT_OPTIONS = {
     **{name: ("position", place) for name, place in _POSITIONS.items()},
     **{name: ("animation", name) for name in ANIMATIONS},
-    **{name: ("size", name) for name in ("small", "big")}}
+    **{name: ("size", name) for name in ("small", "big")},
+    **{name: ("font", name) for name in FONTS if name != DEFAULT_FONT}}
 
 
 def _text_option(call, arg):
@@ -348,7 +350,7 @@ def _text_option(call, arg):
 @step("text", '(text video "words" [01:10 01:15] :bottom :pop :big "#ffd400"), '
               "where only the words are required",
       "Shows text, for the whole video if no time is given. Options go in any "
-      "order; without them it is :bottom, :pop, medium size and white.")
+      "order; without them it is :bottom, :pop, medium size, white and Montserrat.")
 def _text(call):
     if len(call.args) < 2:
         raise call.wrong("text needs a video and some words", call.pos)
@@ -544,7 +546,7 @@ def describe_steps():
             continue
         lines += [step.usage, f"    {step.about}"]
         if name == "text":
-            for setting in ("position", "animation", "size"):
+            for setting in ("position", "animation", "size", "font"):
                 words = " ".join(f":{word}" for word, (kind, _) in _TEXT_OPTIONS.items()
                                  if kind == setting)
                 lines.append(f"    {setting}: {words}")

@@ -51,8 +51,8 @@ test('the limits on screen are the limits of the project', () => {
 test('every field changes a value that new effects have', () => {
   for (const step of STEPS)
     for (const field of step.fields)
-      // Without times, these are there all the time.
-      if (field.kind !== 'range' || !field.optional || step.type === 'text')
+      // Without times, these are there all the time. Without a font, it is Montserrat.
+      if (field.kind !== 'font' && (field.kind !== 'range' || !field.optional || step.type === 'text'))
         expect(make(step.type)).toHaveProperty(field.key)
 })
 

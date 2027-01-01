@@ -55,7 +55,7 @@ export async function askPython(cases: Case[], states: Moment[] = [], record = t
   const layouts = cases.map(({ effect, width, height }) => {
     const [vertical, horizontal] = PLACES[effect.position] ?? effect.position.split('-')
     const color = effect.color.length === 4 ? effect.color.replace(/[^#]/g, '$&$&') : effect.color
-    return { words: effect.words, size: effect.size, color, vertical, horizontal, width, height }
+    return { words: effect.words, size: effect.size, ...(effect.font && { font: effect.font }), color, vertical, horizontal, width, height }
   })
   const { ok, output } = await tool('run-python.sh', [join(import.meta.dirname, 'captions.py')],
     undefined, JSON.stringify({ layouts, states, record }))

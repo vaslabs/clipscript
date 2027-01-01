@@ -22,6 +22,7 @@ export type Option = { value: string; label: string }
 export type Field = NumberField | (
   | { kind: 'words'; key: string; label: string }
   | { kind: 'color'; key: string; label: string }
+  | { kind: 'font'; key: 'font'; label: string }
   | { kind: 'position'; key: string; label: string }
   /** `optional`: without times, it lasts as long as the cut or clip. */
   | { kind: 'range'; key: 'range'; label: string; optional: boolean }
@@ -161,6 +162,7 @@ export const STEPS: readonly Step[] = [
       { kind: 'words', key: 'words', label: 'Words' },
       { kind: 'range', key: 'range', label: 'When', optional: true },
       position(),
+      { kind: 'font', key: 'font', label: 'Font' },
       { kind: 'choice', key: 'size', label: 'Size', options: [{ value: 'small', label: 'Small' },
         { value: 'default', label: 'Medium' }, { value: 'big', label: 'Big' }] },
       { kind: 'color', key: 'color', label: 'Color' },

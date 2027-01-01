@@ -135,7 +135,7 @@ For replays, slow motion, zoom, music and reusable styles. The file extension pi
 | `(video "file")` | opens a recording, looked up next to the script |
 | `(cut [01:10 01:25])` | keeps only that part |
 | `(join a b ...)` | puts videos one after another |
-| `(text "words" ...)` | adds text; optional time, position, animation, size and color, in any order |
+| `(text "words" ...)` | adds text; optional time, position, animation, size, font and color, in any order |
 | `(slow 0.5)` | half speed, sound included; from `0.1` |
 | `(slow 0.5 [00:03 00:05])` | the same, only during this time |
 | `(zoom 2 :top-left)` | twice as big, towards a position; up to `10` |
@@ -164,6 +164,7 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
 - **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.
 - **Positions** are one word: `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right`.
 - **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
+- **Fonts:** Montserrat, unless a text says `:narrow`, `:comic`, `:classic` or `:retro`. All have Latin, Greek and Cyrillic letters.
 - It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
 ### Extensions
@@ -240,4 +241,4 @@ New steps are welcome. Write it with its test in `~/.config/clipscript/extension
 
 ## Licence
 
-[MIT](LICENSE), © Vasilis Nicolaou. It includes [a speech model](assets/models/README.md) by Gregor Richards. Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), with Greek letters from [Open Sans](assets/fonts/OpenSans-OFL.txt), both under the SIL Open Font License.
+[MIT](LICENSE), © Vasilis Nicolaou. It includes [a speech model](assets/models/README.md) by Gregor Richards. Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), with Greek letters from [Open Sans](assets/fonts/OpenSans-OFL.txt), or [Fira Sans](assets/fonts/FiraSans-OFL.txt), [Comic Relief](assets/fonts/ComicRelief-OFL.txt), [Literata](assets/fonts/Literata-OFL.txt) or [Press Start 2P](assets/fonts/PressStart2P-OFL.txt), all under the SIL Open Font License.

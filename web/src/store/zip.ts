@@ -6,7 +6,7 @@
  */
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 import {
-  type Clip, type Effect, type Id, type Media, newId, parseProject, type Project, sameNameKey,
+  type Clip, type Effect, type Id, type Media, newId, parseProject, type Project, sameNameKey, toStore,
 } from '../model/project.ts'
 import { generateScript, ScriptProblem } from '../script/generate.ts'
 import { whyNoScript } from '../script/why.ts'
@@ -156,7 +156,7 @@ async function contents(project: Project, getFile: (media: Media) => Promise<Blo
     outside.push(media)
     if (wanted) missing.push(media)
   }
-  const json = JSON.stringify(project, null, 2)
+  const json = JSON.stringify(toStore(project), null, 2)
   own.unshift(['project.json', json])
   own.push(['READ-ME.md', note(project, names, skipped, outside)])
   if (new Blob([json]).size > MAX_PROJECT || own.length + inside.length > MAX_FILES)

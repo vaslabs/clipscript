@@ -3,6 +3,8 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from pipeline.fonts import DEFAULT_FONT
+
 # The last frame's length makes a video's reported duration slightly fuzzy.
 END_TOLERANCE = 0.05
 
@@ -40,6 +42,7 @@ class Caption(Range):
     horizontal: str
     color: str = DEFAULT_COLOR
     size: str = "default"
+    font: str = DEFAULT_FONT
 
 
 def _seconds(hours, minutes, seconds):

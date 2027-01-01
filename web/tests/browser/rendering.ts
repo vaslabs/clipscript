@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { build } from 'vite'
+import type { Font } from '../../src/model/fonts.ts'
 import type { Effect, Media, Part, Project } from '../../src/model/project.ts'
 import { generateScript } from '../../src/script/generate.ts'
 import { run } from '../media.ts'
@@ -43,6 +44,10 @@ export async function openStudio(page: Page, files: Record<string, string>): Pro
 }
 
 export const FONT = join(ROOT, 'assets/fonts/Montserrat-Bold.otf')
+export const FONT_FILES: Record<Font, string> = {
+  narrow: join(ROOT, 'assets/fonts/FiraSansExtraCondensed-Bold.ttf'), comic: join(ROOT, 'assets/fonts/ComicRelief-Bold.ttf'),
+  classic: join(ROOT, 'assets/fonts/Literata-Bold.ttf'), retro: join(ROOT, 'assets/fonts/PressStart2P-Regular.ttf'),
+}
 
 export function projectOf({ name, parts, finish = [] }: Case, media: Media[]): Project {
   return projectWith([{ id: 'c', name, parts, finish }], media)

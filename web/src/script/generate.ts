@@ -7,7 +7,7 @@ import {
 } from '../model/time.ts'
 import { cropProblem, cropShares, type Size, sizeBefore, sizesThrough } from '../model/picture.ts'
 import { captionFits, shownWords } from '../render/caption.ts'
-import { missingCharacter } from './characters.ts'
+import { missingText, rulerOf } from '../render/rulers.ts'
 
 /** Why a clip can't become a script. The message is for people. */
 export class ScriptProblem extends Error {
@@ -59,15 +59,17 @@ type Text = Extract<Effect, { type: 'text' }>
 /** Effects never change in place, and measuring a hundred long captions again takes a while. */
 const checked = new WeakMap<Effect, Map<string, string | null>>()
 
-/** Why the command line would refuse a caption, or null. */
+/** Why the command line would refuse a caption, or null. Null too while its font isn't loaded. */
 function captionProblem(effect: Text, frame: Frame): string | null {
   const known = checked.get(effect) ?? new Map<string, string | null>()
   checked.set(effect, known)
   const key = `${frame?.width}x${frame?.height}`
   let problem = known.get(key)
   if (problem !== undefined) return problem
-  const missing = missingCharacter(shownWords(effect.words))
-  if (missing) problem = `the caption font has no character ${missing}`
+  const ruler = rulerOf(effect.font)
+  if (!ruler) return null
+  const missing = ruler.missing(shownWords(effect.words))
+  if (missing) problem = missingText(effect.font, missing)
   else if (frame && !captionFits(effect, frame.width, frame.height))
     problem = 'the caption is too long to fit in the frame'
   else problem = null
@@ -103,7 +105,7 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
       return write(quoted(words), effect.range && effectTimes(effect.range, clock),
         effect.position !== 'bottom' && `:${effect.position}`,
         effect.animation !== 'pop' && `:${effect.animation}`,
-        effect.size !== 'default' && `:${effect.size}`,
+        effect.size !== 'default' && `:${effect.size}`, effect.font && `:${effect.font}`,
         !['#ffffff', '#fff'].includes(color) && `"${color}"`)
     }
     case 'music': return write(fileName(media, effect.mediaId), number(effect.volume))

@@ -4,12 +4,12 @@
  */
 import { type Effect, type TextSize, UNWRITABLE } from '../model/project.ts'
 import { roundEven } from '../model/time.ts'
-import { missingCharacter } from '../script/characters.ts'
-import { widthOf } from './widths.ts'
+import { FONT_SCALES } from '../model/fonts.ts'
+import { missingText, rulerOf } from './rulers.ts'
 
 /** A text effect, or anything with the same looks. */
 export type Caption =
-  Pick<Extract<Effect, { type: 'text' }>, 'words' | 'position' | 'size' | 'color'>
+  Pick<Extract<Effect, { type: 'text' }>, 'words' | 'position' | 'size' | 'color' | 'font'>
 
 /** Text height and top and bottom margin, as a share of the frame's shorter side. */
 const TEXT_SIZE: Record<TextSize, number> = { small: 0.05, default: 0.075, big: 0.12 }
@@ -81,8 +81,8 @@ function outlineWidth(size: number): number {
   return Math.max(1, roundEven(size * 0.09))
 }
 
-function startSize({ size }: Pick<Caption, 'size'>, width: number, height: number): number {
-  return roundEven(Math.min(width, height) * TEXT_SIZE[size])
+function startSize({ size, font }: Pick<Caption, 'size' | 'font'>, width: number, height: number): number {
+  return roundEven(Math.min(width, height) * TEXT_SIZE[size] * (font ? FONT_SCALES[font] : 1))
 }
 
 /** The next text height to try when a caption doesn't fit. */
@@ -137,8 +137,8 @@ export function layoutCaption(caption: Caption, width: number, height: number,
   measure: Measure): CaptionLayout {
   const text = shownWords(caption.words)
   if (!text) throw new CaptionProblem('the text is empty')
-  const missing = missingCharacter(text)
-  if (missing) throw new CaptionProblem(`the caption font has no character ${missing}`)
+  const missing = rulerOf(caption.font)?.missing(text)
+  if (missing) throw new CaptionProblem(missingText(caption.font, missing))
 
   const words = text.split(' ')
   const place = caption.position.split('-')
@@ -240,23 +240,26 @@ export function canvasMeasure(context: Context, family: string): Measure {
 const KERNING = [0.96, 0.97, 0.98, 0.99, 1, 1.01, 1.02]
 
 /**
- * Whether a caption fits in a frame, judged without a font, so that it can run while someone
- * types. It follows layoutCaption, but adds up the widths of words instead of measuring lines.
+ * Whether a caption fits in a frame, judged without drawing, so that it can run while someone
+ * types. The ruler of its font has to be there. It follows layoutCaption, but adds up the widths of words instead of measuring lines.
  * It is careful: very long captions, in the smallest letters, may be refused although they fit.
  * It is not a guarantee: a few repeated pairs, such as ľ and ', are wider than KERNING allows.
  */
-export function captionFits(caption: Pick<Caption, 'words' | 'size'>, width: number,
+export function captionFits(caption: Pick<Caption, 'words' | 'size' | 'font'>, width: number,
   height: number): boolean {
-  const words = shownWords(caption.words).split(' ').map(widthOf)
-  const space = widthOf(' ')
+  const ruler = rulerOf(caption.font)
+  if (!ruler) throw new Error('this font is not loaded')
+  const shown = shownWords(caption.words).split(' ')
+  const words = shown.map(ruler.width)
+  const space = ruler.width(' ')
+  const tall = ruler.height(shown)
   const [marginTop, marginBottom] = marginsY(width, height)
   const roomX = width - 2 * roundEven(width * MARGIN_X)
   const roomY = height - marginTop - marginBottom
 
   const fitsAt = (size: number, scale: number): boolean => {
     const outline = 2 * outlineWidth(size)
-    // 1.35 is from the top of the tallest letter to the bottom of the lowest.
-    const most = Math.floor(((roomY - outline - 4) / size - 1.35) / LINE_HEIGHT) + 1
+    const most = Math.floor(((roomY - outline - 4) / size - tall) / LINE_HEIGHT) + 1
     /** Wraps to this width, in pixels. Stops when there are too many lines. */
     const wrapTo = (room: number) => {
       let [lines, widest, used] = [1, 0, -space]

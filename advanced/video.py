@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
+from pipeline.fonts import DEFAULT_FONT
 from pipeline.media import MediaInfo
 from pipeline.render import Sprite, layout
 from pipeline.timeline import END_TOLERANCE, Caption, ScriptError, show_time
@@ -325,11 +326,12 @@ def margins_y(video):
 
 
 def text(video, words, when=None, animation="pop", position=("bottom", "center"),
-         size="default", color=None):
+         size="default", color=None, font=DEFAULT_FONT):
     start, length = 0, video.length
     if when is not None:
         _, start, length = _watched(video, when)
     looks = {"size": size} if color is None else {"size": size, "color": color}
-    caption = Caption(start, start + length, 0, words, animation, *position, **looks)
+    caption = Caption(start, start + length, 0, words, animation, *position, font=font,
+                      **looks)
     sprite = layout(caption, video.width, video.height, margins_y(video))
     return replace(video, made_by=Text(video, caption, sprite, start, length))

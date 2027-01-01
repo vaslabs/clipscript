@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   EditError, type Effect, type EffectType, MAX_PARTS, newClip, newEffect, newPart, newProject,
-  parseProject, ProjectError,
+  parseProject, toStore, ProjectError,
 } from '../../src/model/project.ts'
 import { badge, goal, match, part, projectWith, text, track } from './samples.ts'
 
@@ -39,7 +39,7 @@ test('unknown fields are dropped everywhere', () => {
 })
 
 test('a newer version is refused with the reason', () => {
-  expect(refusal((p) => { p.version = 2 })).toContain('made by a newer version')
+  expect(refusal((p) => { p.version = 3 })).toContain('made by a newer version')
   // Even if everything else has changed too.
   expect(() => parseProject({ format: 'clipscript-project', version: 9 }))
     .toThrow('made by a newer version')
@@ -260,4 +260,16 @@ test('notes are read back, and old projects have none', () => {
   expect(parseProject(project).clips[0]!.parts[0]!.note).toBe('zoom at the sphere')
   Object.assign(project.clips[0]!.parts[0]!, { note: 5 })
   expect(() => parseProject(project)).toThrow('This project is damaged: clip 1, cut 1: the note is missing.')
+})
+
+test('a font makes a project that older versions of Studio refuse instead of dropping it', () => {
+  const project = goal()
+  expect(toStore(project)).toEqual({ ...project, version: 1 })
+  project.clips[0]!.parts[0]!.effects.push(text('f', 'Hi', { font: 'comic' }))
+  const stored = structuredClone(toStore(project))
+  expect(stored.version).toBe(2)
+  expect(parseProject(stored)).toEqual(project)
+  const unknown = structuredClone(stored)
+  Object.assign(unknown.clips[0]!.parts[0]!.effects.at(-1)!, { font: 'papyrus' })
+  expect(() => parseProject(unknown)).toThrow('the font is unknown')
 })

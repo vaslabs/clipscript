@@ -1,6 +1,6 @@
 /** Everything Studio keeps, all of it in this browser. */
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
-import { type Id, type Media, parseProject, type Project } from '../model/project.ts'
+import { type Id, type Media, parseProject, type Project, toStore } from '../model/project.ts'
 
 /** Where a project's file is: Chrome's pointer to it on disk, or a copy kept here. */
 export type StoredFile = {
@@ -50,7 +50,7 @@ function database(): Promise<IDBPDatabase<Schema>> {
 
 export async function saveProject(project: Project): Promise<void> {
   const change = (await database()).transaction('projects', 'readwrite')
-  const stored = change.store.put(project)
+  const stored = change.store.put(toStore(project))
   // Asked for right away, because a page that is closing can't answer the browser any more.
   change.commit()
   await Promise.all([stored, change.done])
@@ -62,7 +62,7 @@ export async function createProject(project: Project, files: readonly StoredFile
   change.done.catch(() => {})
   try {
     await Promise.all([
-      change.objectStore('projects').put(project),
+      change.objectStore('projects').put(toStore(project)),
       ...files.map((file) => change.objectStore('files').put(file)),
     ])
   } catch (error) {

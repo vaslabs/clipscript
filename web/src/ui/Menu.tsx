@@ -2,18 +2,21 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon } from './icons.tsx'
 
-export type Item = { text: string; hint?: string; checked?: boolean; run: () => void } | 'line'
+export type Item = { text: string; hint?: string; checked?: boolean; font?: string; run: () => void } | 'line'
 
 /** A button that opens a list of actions. Arrows move in it and Escape closes it. */
-export function Menu({ label, className, items, children }:
-  { label?: string; className: string; items: () => Item[]; children: ComponentChildren }) {
+export function Menu({ label, className, items, disabled, onOpen, children }: {
+  label?: string; className: string; items: () => Item[]; disabled?: boolean; onOpen?: () => void
+  children: ComponentChildren
+}) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return undefined
-    list.current?.querySelector('button')?.focus()
+    // The one that is chosen, or the first.
+    ;(list.current?.querySelector<HTMLElement>('[aria-checked=true]') ?? list.current?.querySelector('button'))?.focus()
     const outside = (event: Event) => {
       const target = event.target as Node
       if (!list.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
@@ -40,15 +43,22 @@ export function Menu({ label, className, items, children }:
   }
 
   const box = open ? button.current!.getBoundingClientRect() : null
+  // Above the button if there is no room below it. An action is 34 pixels high.
+  const room = box ? window.innerHeight - box.bottom - 12 : 0
+  const above = open && items().length * 34 > room && box!.top > room
   return (
     <>
       <button ref={button} class={className} aria-haspopup="menu" aria-expanded={open}
-        aria-label={label} onClick={() => setOpen(!open)}>
+        aria-label={label} disabled={disabled} onClick={() => {
+          if (!open) onOpen?.()
+          setOpen(!open)
+        }}>
         {children}<Icon name="more" />
       </button>
       {box && (
         <div ref={list} class="menu" role="menu" onKeyDown={onKeyDown}
-          style={{ top: `${box.bottom + 2}px`, left: `${box.left}px` }}>
+          style={{ left: `${Math.min(box.left, window.innerWidth - 240)}px`,
+            ...(above ? { bottom: `${window.innerHeight - box.top + 2}px` } : { top: `${box.bottom + 2}px` }) }}>
           {items().map((item, i) => item === 'line' ? <hr key={i} /> : (
             <button key={i} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
               aria-checked={item.checked}
@@ -60,7 +70,7 @@ export function Menu({ label, className, items, children }:
               }}>
               {item.checked !== undefined
                 && <span style="width:16px">{item.checked && <Icon name="ok" />}</span>}
-              <span class="grow ell">{item.text}</span>
+              <span class="grow ell" style={item.font && { fontFamily: item.font }}>{item.text}</span>
               {item.hint && <span class="dim small">{item.hint}</span>}
             </button>
           ))}
