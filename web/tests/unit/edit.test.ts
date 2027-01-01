@@ -442,12 +442,12 @@ describe('the shape of a clip', () => {
   })
 })
 
+const noteOf = (from: Project) => from.clips[0]!.parts.find((one) => one.id === 'p1')!.note
 test('a note stays with its cut', () => {
   const noted = setNote(goal(), 'goal', 'p1', 'zoom at\nthe sphere ')
-  const note = (from: Project) => from.clips[0]!.parts.find((one) => one.id === 'p1')!.note
-  expect(note(noted)).toBe('zoom at\nthe sphere ')
-  expect(note(movePart(noted, 'goal', 'p1', 1))).toBe('zoom at\nthe sphere ')
-  expect(note(retimePart(noted, 'goal', 'p1', { start: 1870 }))).toBe('zoom at\nthe sphere ')
+  expect(noteOf(noted)).toBe('zoom at\nthe sphere ')
+  expect(noteOf(movePart(noted, 'goal', 'p1', 1))).toBe('zoom at\nthe sphere ')
+  expect(noteOf(retimePart(noted, 'goal', 'p1', { start: 1870 }))).toBe('zoom at\nthe sphere ')
   expect(setNote(noted, 'goal', 'p1', 'zoom at\nthe sphere ')).toBe(noted)
   expect(setNote(noted, 'goal', 'p1', '').clips[0]!.parts[0]).not.toHaveProperty('note')
   expect(() => setNote(noted, 'goal', 'gone', 'x')).toThrow('This cut is no longer there.')
