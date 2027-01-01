@@ -1,6 +1,8 @@
 import unicodedata
 import unittest
+from dataclasses import replace
 
+from pipeline.fonts import FONTS
 from pipeline.render import _check_characters, _font, layout
 from pipeline.timeline import Caption, ScriptError
 
@@ -69,3 +71,47 @@ class Greek(unittest.TestCase):
         self.assertGreater(min(left, top), 0)
         self.assertLess(right, alpha.width)
         self.assertLess(bottom, alpha.height)
+
+
+class Others(unittest.TestCase):
+    OTHERS = "narrow", "comic", "classic", "retro"
+
+    def test_the_names(self):
+        self.assertEqual(tuple(FONTS), ("montserrat", *self.OTHERS))
+
+    def test_all_have_greek_however_accents_are_written(self):
+        for name in self.OTHERS:
+            for form in ("NFC", "NFD"):
+                with self.subTest(name, form=form):
+                    text = unicodedata.normalize(form, "".join(GREEK) + "Très Ещё 90+3")
+                    self.assertIsNone(FONTS[name].missing(text))
+
+    def test_what_is_missing_is_named_with_its_font(self):
+        for name, text, message in (
+                ("comic", "GOAL 🎉", "the font Comic has no character 🎉"),
+                ("retro", "τᾶν", "the font Retro has no character ᾶ"),
+                ("narrow", "你", "the font Narrow has no character 你")):
+            with self.subTest(name), self.assertRaisesRegex(ScriptError, f"^{message}$"):
+                layout(Caption(0, 1, 0, text, "none", "center", "center", font=name), 1280, 720)
+
+    def test_invisible_characters_are_no_problem(self):
+        for name in self.OTHERS:
+            with self.subTest(name):
+                self.assertIsNone(FONTS[name].missing("a\u200db\ufe0f\u00ad\u200b c\u00a0d"))
+
+    def test_each_looks_different_and_all_fit(self):
+        caption = Caption(0, 1, 0, "ΓΚΟΛ! What a save", "none", "center", "center")
+        drawings = {name: layout(replace(caption, font=name), 1280, 720) for name in FONTS}
+        self.assertEqual(len({one.image.tobytes() for one in drawings.values()}), 5)
+        for name, one in drawings.items():
+            left, top, right, bottom = one.image.getchannel("A").getbbox()
+            with self.subTest(name):
+                self.assertGreater(min(left, top), 0)
+                self.assertLess(right, one.image.width)
+                self.assertLess(bottom, one.image.height)
+
+    def test_retro_is_smaller(self):
+        caption = Caption(0, 1, 0, "A", "none", "center", "center")
+        sizes = [layout(replace(caption, font=name), 1000, 1000).style["font"].size
+                 for name in ("comic", "retro")]
+        self.assertEqual(sizes, [75, 52])

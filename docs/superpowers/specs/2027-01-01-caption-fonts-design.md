@@ -71,8 +71,7 @@ came out pixel for pixel the same.
 - Text in quotes that ends in `.ttf` or `.otf`, in any case, is a font file. Anything else in
   quotes is still a color. The file is looked up from the script's folder, like music.
 - The font file counts as something the script reads, so the output can't overwrite it.
-- `captions.txt` takes `[font: comic]`, next to color and size, and `default`. It doesn't take
-  font files *(call)*: that format is the simple one.
+- `captions.txt` gets no fonts: the user will drop the `.txt` formats, in a task of its own.
 - `steps.sh`, the README, and the video-editing skill list the fonts.
 - The JSON form of scripts needs no change, as it already carries any option.
 
@@ -151,7 +150,7 @@ Each step works by itself and ends with a pull request, green checks, and a shor
 for the user to check before the next one starts. Merging publishes Studio.
 
 1. **Greek** in the default font, in both tools.
-2. **The choice of five**, in scripts, `captions.txt` and Studio.
+2. **The choice of five**, in scripts and Studio.
 3. **Font files**, in scripts and Studio.
 
 ## How we know it works

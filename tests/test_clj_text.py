@@ -40,6 +40,12 @@ class TextStep(unittest.TestCase):
             with self.subTest(options):
                 self.assertEqual(self.look(options), expected)
 
+    def test_fonts(self):
+        for options, font in {"": "montserrat", ":comic": "comic", ':big :retro "#f80"': "retro",
+                              ":narrow :top": "narrow", ":classic": "classic"}.items():
+            with self.subTest(options):
+                self.assertEqual(self.text(options).made_by.caption.font, font)
+
     def test_times_follow_the_clock(self):
         v = self.text("[00:04.5 00:05]", "(cut rec [00:04 00:06])")
         self.assertIsInstance(v.made_by, Text)
@@ -55,6 +61,9 @@ class TextStep(unittest.TestCase):
                 ('(text rec "a" :top :left)', "position is given twice", 20),
                 ('(text rec "a" :pop :bounce)', "animation is given twice", 20),
                 ('(text rec "a" :big :small)', "size is given twice", 20),
+                ('(text rec "a" :comic :retro)', "the font is given twice", 22),
+                ('(text rec "a" :comick)', "did you mean :comic", 15),
+                ('(text rec "a😀" :comic)', "the font Comic has no character 😀", 11),
                 ('(text rec "a" "red")', "color red.*#ff8800", 15),
                 ('(text rec "a" 2)', "a number", 15),
                 ('(text rec "a" [00:05 00:07])', "00:05-00:07.*00:00-00:06", 15),

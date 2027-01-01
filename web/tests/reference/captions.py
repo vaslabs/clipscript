@@ -37,7 +37,7 @@ sizes = []
 
 def lay_out(case):
     measured = {}
-    render._font = lambda size: Recording(plain_font(size), size, measured)
+    render._font = lambda size, name: Recording(plain_font(size, name), size, measured)
     render._measure = SimpleNamespace(textbbox=lambda *args, font, **more:
                                       plain_measure.textbbox(*args, font=font.font, **more))
     render._draw = lambda lines, size, style: sizes.append(size)
