@@ -1,5 +1,6 @@
 """Drawing caption text."""
 import math
+import unicodedata
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
@@ -16,6 +17,10 @@ MARGIN_Y = 0.07
 LINE_HEIGHT = 1.2
 # Left/right margin, as a share of the width; text wraps to what is left.
 MARGIN_X = 0.05
+
+# Greek with ancient accents. Without letters for it, text drawing would put them together from
+# loose accents, in the wrong places.
+ANCIENT_GREEK = range(0x1F00, 0x2000)
 
 _measure = ImageDraw.Draw(Image.new("L", (1, 1)))
 
@@ -71,6 +76,10 @@ def _check_characters(text):
     missing = bytes(font.getmask("\uffff"))
     for character in text:
         if not character.isspace() and bytes(font.getmask(character)) == missing:
+            raise ScriptError(f"the caption font has no character {character}")
+    # Put together, as accents may be written apart, and some modern ones are in there twice.
+    for character in unicodedata.normalize("NFC", text):
+        if ord(character) in ANCIENT_GREEK:
             raise ScriptError(f"the caption font has no character {character}")
 
 

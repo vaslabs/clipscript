@@ -56,7 +56,7 @@ test('random captions in small frames: never accepted if Python refuses', async 
   const random = randomNumbers(20261229)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
   const words = ('What a save by the goalkeeper AVATAR To "11" 1.5 Très Ещё гол je j il Wow! a I // '
-    + 'office Type Yo, (j) waffle').split(' ')
+    + 'office Type Yo, (j) waffle ΓΚΟΛ Τι απόκρουση Γιάννης ΤΑΥΤΑ Ώρα').split(' ')
   const cases = Array.from({ length: 300 }, (): Case => {
     const [width, height] = pick([[160, 90], [90, 160], [96, 54], [120, 120]] as const)
     const count = 1 + Math.floor(random() * width * height / 220)
@@ -72,7 +72,7 @@ test('random captions in small frames: never accepted if Python refuses', async 
   expect(cases.filter((_, i) => ours[i] && layouts[i]!.error)).toEqual([])
   // Refused only by us, to be safe. These texts are near the limit, in tiny frames; ordinary
   // ones are in tests/unit/caption.test.ts.
-  expect(ours.filter((fits) => !fits).length - refused).toBeLessThan(60)
+  expect(ours.filter((fits) => !fits).length - refused).toBeLessThan(75)
 }, 60_000)
 
 test('captions people would write, in ordinary frames: always the same verdict', async () => {
@@ -80,7 +80,7 @@ test('captions people would write, in ordinary frames: always the same verdict',
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
   const words = ('What a save by the goalkeeper in the last minute GOAL! UNBELIEVABLE "Again," '
     + 'Très bien Ещё раз гол 100% 3-2 congratulations Donaudampfschifffahrtsgesellschaft '
-    + 'I // AVATAR office').split(' ')
+    + 'I // AVATAR office ΓΚΟΛ Τι απόκρουση Γιάννης ΤΑΥΤΑ Ώρα').split(' ')
   const frames = [[1920, 1080], [1080, 1920], [1280, 720], [1080, 1080], [640, 360], [320, 180]] as const
   const cases = Array.from({ length: 200 }, (): Case => {
     const [width, height] = pick(frames)
@@ -103,7 +103,8 @@ test('captions people would write, in ordinary frames: always the same verdict',
 
 test('the longest captions that we accept are accepted by Python', async () => {
   const cases: Case[] = []
-  const texts = ['What a save, and 3 more: "Très bien!" Ещё раз. ', 'w', 'AVATAR ', 'il1 ', '. / ', '""11 ']
+  const texts = ['What a save, and 3 more: "Très bien!" Ещё раз. ', 'w', 'AVATAR ', 'il1 ', '. / ', '""11 ',
+    'Τι γκολ, Γιάννη! ', 'ΓΑ ']
   for (const [width, height] of [[160, 90], [90, 160], [320, 180]] as const) {
     for (const text of width === 320 ? texts.slice(0, 1) : texts) {
       const fitting = Array.from({ length: 2000 / text.length }, (_, i): Case =>

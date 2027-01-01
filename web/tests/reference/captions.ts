@@ -18,6 +18,7 @@ const WORDS = [
   'Ещё раз: какой гол!', 'office waffle final fjord', 'What a save by the goalkeeper in the last minute',
   'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen',
   'Donaudampfschifffahrtsgesellschaftskapitän', 'a', 'GOOOOOOOAL '.repeat(12).trim(),
+  'ΓΚΟΛ by Γιάννης 2-1', 'Τι απόκρουση από τον τερματοφύλακα στο τελευταίο λεπτό',
 ]
 const FRAMES = [[1920, 1080], [1080, 1920], [1280, 720], [320, 180], [1080, 1080], [1440, 1080]] as const
 

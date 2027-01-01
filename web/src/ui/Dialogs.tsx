@@ -83,8 +83,9 @@ function About() {
         <li><b>FFmpeg</b> is inside that encoder. LGPL-2.1 or later, unmodified, from commit
           60a2818f76dc. <Out to={FFMPEG}>Source</Out> · <Out to="licence-ffmpeg.txt">LGPL
           text</Out> · <Out to="licence-ffmpeg-notes.txt">FFmpeg's licence notes</Out></li>
-        <li><b>Montserrat</b> is the font of texts. SIL Open Font Licence
-          1.1. <Out to="licence-montserrat.txt">Licence</Out></li>
+        <li><b>Montserrat</b> is the font of texts, with Greek letters from <b>Open Sans</b>. SIL Open
+          Font Licence 1.1. Licences: <Out to="licence-montserrat.txt">Montserrat</Out> · <Out
+          to="licence-opensans.txt">Open Sans</Out></li>
         <li><Out to="licences.txt">Licences of everything else inside</Out></li>
       </ul>
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>

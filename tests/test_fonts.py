@@ -22,6 +22,21 @@ class Greek(unittest.TestCase):
                     ScriptError, f"^the caption font has no character {character}$"):
                 _check_characters(character)
 
+    def test_ancient_accents_are_refused_however_they_are_written(self):
+        # The font would build these from loose accents, in the wrong places.
+        for text in ("ἀ", "Ὤ", "ὴ", "α\u0313"):
+            with self.subTest(text):
+                character = unicodedata.normalize("NFC", text)
+                with self.assertRaisesRegex(ScriptError, f"no character {character}$"):
+                    _check_characters(text)
+
+    def test_the_other_way_to_write_modern_accents_works(self):
+        _check_characters("\u1f71\u1f73")
+        self.assertEqual(drawn("\u1f71\u1f73"), drawn("άέ"))
+
+    def test_the_raised_dot_is_still_montserrats(self):
+        self.assertEqual(drawn("A\u0387B"), drawn("A\u00b7B"))
+
     def test_lookalikes_share_their_shape_and_spacing(self):
         for greek, other in (("ΑΒΕΖΗΙΚΜΝΟΡΤΥο", "ABEZHIKMNOPTYo"), ("ΓΠΦ", "ГПФ"),
                              ("ΪΫ", "ÏŸ"), ("ΤΑΥ", "TAY")):

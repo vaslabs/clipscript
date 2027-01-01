@@ -8,11 +8,12 @@ const ENCODER = 'node_modules/@mediabunny/aac-encoder/licenses/ffmpeg'
 const LICENCES = {
   'licence-clipscript.txt': '../LICENSE',
   'licence-montserrat.txt': '../assets/fonts/Montserrat-OFL.txt',
+  'licence-opensans.txt': '../assets/fonts/OpenSans-OFL.txt',
   'licence-ffmpeg.txt': `${ENCODER}/COPYING.LGPLv2.1`,
   'licence-ffmpeg-notes.txt': `${ENCODER}/LICENSE.md`,
 }
 
-/** Licences that must travel with the app: its own, the caption font's, and FFmpeg's. */
+/** Licences that must travel with the app: its own, the caption font's two, and FFmpeg's. */
 const licences: Plugin = {
   name: 'licences',
   generateBundle() {

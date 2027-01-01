@@ -81,7 +81,7 @@ Only the time and the text are required:
 - To choose the output name, add it at the end: `./make-video.sh recording.mkv clip.txt intro.mp4`
 - A caption has to fit inside the part above it.
 - Captions shown at the same time need different positions, or they overlap.
-- Emoji aren't supported.
+- Greek works, emoji don't.
 - Phone videos work, upright ones too. If a recording is damaged, you'll get a warning with your video.
 - If a line has a mistake, you'll be told which one:
 
@@ -240,4 +240,4 @@ New steps are welcome. Write it with its test in `~/.config/clipscript/extension
 
 ## Licence
 
-[MIT](LICENSE), © Vasilis Nicolaou. It includes [a speech model](assets/models/README.md) by Gregor Richards. Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), under the SIL Open Font License.
+[MIT](LICENSE), © Vasilis Nicolaou. It includes [a speech model](assets/models/README.md) by Gregor Richards. Captions use [Montserrat](assets/fonts/Montserrat-OFL.txt), with Greek letters from [Open Sans](assets/fonts/OpenSans-OFL.txt), both under the SIL Open Font License.

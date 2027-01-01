@@ -23,8 +23,9 @@ SOURCES = {
 }
 # Modern Greek. The three left out are not characters.
 WANTED = [code for code in range(0x384, 0x3CF) if code not in (0x38B, 0x38D, 0x3A2)]
-# These look like a letter that Montserrat has: Latin, or Cyrillic for the three in the middle.
-LOOKALIKES = dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥο" "ΓΠΦ" "ΪΫ", "ABEZHIKMNOPTYo" "ГПФ" "ÏŸ", strict=True))
+# These look like a letter that Montserrat has: Latin, Cyrillic for ΓΠΦ, or the raised dot.
+LOOKALIKES = dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥο" "ΓΠΦ" "ΪΫ" "\u0387",
+                      "ABEZHIKMNOPTYo" "ГПФ" "ÏŸ" "\u00b7", strict=True))
 # They move under a capital such as Τ as o does. Accents could touch it, so those letters don't.
 ROUND = "αδεσςφω"
 GREEK_BIT = 7  # in the list of scripts that a font says it has

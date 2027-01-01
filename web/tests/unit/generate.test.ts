@@ -133,9 +133,16 @@ test('no script is made that the command line would refuse', () => {
   const emoji = goal()
   emoji.clips[0]!.finish.push(text('x', 'GOAL 🎉'))
   expect(problem(emoji)).toBe('the caption font has no character 🎉')
-  const greek = goal()
-  greek.clips[0]!.finish.push(text('x', 'Γκολ'))
-  expect(problem(greek)).toBe('the caption font has no character Γ')
+  const ancient = goal()
+  ancient.clips[0]!.finish.push(text('x', 'τᾶν'))
+  expect(problem(ancient)).toBe('the caption font has no character ᾶ')
+})
+
+test('Greek can be used, but not with ancient accents', () => {
+  expect(steps(text('x', 'Γκολ, Γιάννη!'))).toEqual(['(text "Γκολ, Γιάννη!")'])
+  for (const words of ['\u1f00', '\u03b1\u0313'])
+    expect(troubleWith(text('t', words))).toBe('The caption font has no character \u1f00.')
+  expect(troubleWith(text('t', '\u1f71'))).toBeNull()
 })
 
 function problemOf(project: Project): ScriptProblem | null {
