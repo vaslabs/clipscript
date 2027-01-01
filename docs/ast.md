@@ -25,7 +25,8 @@ So without changing Clipscript, in any programming language, you can write:
 | `definitions` | a list of `value` and `function` nodes, in order |
 | `result` | the expression that makes the video, or `null` if the script has none yet |
 
-Files named in the tree are looked up next to the JSON file.
+The file is UTF-8 and its name ends in `.json`. Files named in the tree are looked up next
+to it.
 
 ## Nodes
 
@@ -60,6 +61,10 @@ Definitions and calls may also have `name_at`, the position of their name. They 
 for messages, so leave them out of nodes you make. Fields that aren't listed here are
 ignored.
 
+Names start with a letter from A to Z, small or capital, or `_`. After that come letters,
+digits, `_`, `-`, `!` and `?`. Options start with such a letter too, followed by letters,
+digits, `_` and `-`.
+
 ## What a tree means
 
 - Definitions are worked out in order. Each can use only what is defined before it, so a
@@ -70,6 +75,9 @@ ignored.
 - Steps and functions aren't values: a `name` can't refer to one.
 - A range ends after it starts.
 - The result has to be a video.
+- Calls can be nested about 490 deep, and each step of a `->` is one level. Working out a
+  script may take at most 10,000 expressions, counting a function's body each time it is
+  used.
 
 `check.sh` checks all of this, and the arguments of each step. `ast.sh` only checks the
 shape of a script, so it also prints trees with steps you don't have.

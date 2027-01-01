@@ -16,6 +16,8 @@ def main(args):
         text = dumps(replace(load(args[0]), source=name if name.isprintable() else None))
     except ScriptError as error:
         sys.exit(f"error: {error}")
+    except RecursionError:
+        sys.exit(f"error: {args[0]}: the script is nested too deeply")
     sys.stdout.buffer.write(f"{text}\n".encode())
 
 

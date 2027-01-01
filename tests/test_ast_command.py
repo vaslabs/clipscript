@@ -115,7 +115,10 @@ class AstCommand(unittest.TestCase):
     def test_too_deep(self):
         (self.dir / "goal.clj").write_text("(zoom " * 5_000 + "1" + ")" * 5_000)
         (self.dir / "goal.json").write_text('{"a":' * 200_000)
+        (self.dir / "chain.clj").write_text(
+            '(-> (video "rec.mkv")' + " (mute)" * 2_000 + ")")
         for tool, name in (("ast.sh", "goal.clj"), ("check.sh", "goal.clj"),
+                           ("ast.sh", "chain.clj"), ("check.sh", "chain.clj"),
                            ("check.sh", "goal.json")):
             with self.subTest((tool, name)):
                 result = self.run_tool(tool, name)

@@ -81,11 +81,15 @@ some mistakes are about the name and some about the whole. Generated nodes leave
   limits apply.
 
 ## What changes for existing scripts
-Videos stay the same, and so does the wording of messages. Two small differences:
+Videos stay the same, and so does the wording of messages. The small differences:
 - A script with several mistakes may report another one first. Mistakes of shape are now
   found before all others.
 - A message about the result of a whole `(-> ...)` points at its last step instead of at
   the `->`.
+- A range without exactly two ends is refused even in a function that is never used.
+- A `->` of about 1,000 to 2,000 `cut` steps, which used to work, is now nested too deeply.
+  Other steps already stopped at about 500.
+- `(-> rec (-> mute))` used to be refused and now works.
 
 ## Testing
 - Existing tests are the regression and aren't edited. Before the rewrite, more tests are

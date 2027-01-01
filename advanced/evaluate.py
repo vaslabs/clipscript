@@ -439,8 +439,14 @@ class Script:
             self._check(node.start, params)
             self._check(node.end, params)
         elif isinstance(node, tree.Call):
+            args = node.args
+            if args and args[0].pos and node.pos and args[0].pos < node.pos:
+                # The video came through a ->, so it was written before this step, and
+                # its mistakes are reported first.
+                self._check(args[0], params)
+                args = args[1:]
             self._check_step(node, params)
-            for arg in node.args:
+            for arg in args:
                 self._check(arg, params)
 
     def _check_step(self, call, params):
