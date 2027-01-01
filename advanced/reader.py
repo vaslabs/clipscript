@@ -42,8 +42,10 @@ _ATOM = re.compile(r'[^\s,;()\[\]"]+')
 _TIME = re.compile(r"(?:(\d+):)?(\d+):(\d{1,2}(?:\.\d+)?)")
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 _LENGTH = re.compile(r"(\d+(?:\.\d+)?)s")
-_KEYWORD = re.compile(r":([A-Za-z][\w-]*)")
-_SYMBOL = re.compile(r"->|[A-Za-z_][\w!?-]*")
+OPTION = re.compile(r"[A-Za-z][\w-]*")
+NAME = re.compile(r"[A-Za-z_][\w!?-]*")
+_KEYWORD = re.compile(f":({OPTION.pattern})")
+_SYMBOL = re.compile(f"->|{NAME.pattern}")
 _CLOSER = {"(": ")", "[": "]"}
 
 
