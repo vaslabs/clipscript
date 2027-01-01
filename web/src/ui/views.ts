@@ -3,7 +3,8 @@
  * on the one that is on screen.
  */
 import { batch, computed, effect, signal, untracked } from '@preact/signals'
-import type { Clip, Effect, Id, Media, Position, Project } from '../model/project.ts'
+import { isBuiltIn } from '../model/fonts.ts'
+import { type Clip, type Effect, fileIn, type Id, type Media, type Position, type Project } from '../model/project.ts'
 import type { Recording } from '../media/source.ts'
 import { sizeBefore } from '../model/picture.ts'
 import { beforeCrop, planClip } from '../render/plan.ts'
@@ -174,6 +175,7 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
   const used = new Set([...of.parts.flatMap((one) => one.effects), ...of.finish]
     .flatMap((one) => 'mediaId' in one ? [one.mediaId] : []))
   const extras = from.media.filter((one) => used.has(one.id))
+  const own = from.media.filter((one) => one.kind === 'font' && fontsIn([of]).includes(one.id))
   if (!engine) {
     const next = planned(from, of)
     if (next) finished.expect(next)
@@ -184,7 +186,7 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
     const unopened = extras.filter((one) => !opened.has(one.id))
     if (unopened.length) await openAll(unopened, parts)
     const fonts = fontsIn([of]).filter((one) => !loadedFonts.peek().has(one))
-    if (fonts.length && (await fetchFonts(fonts)).length) {
+    if (fonts.length && (await fetchFonts(fonts)).some(isBuiltIn)) {
       // So that undoing the font shows the clip anew, although it is the one from before.
       if (mine === round) shown = null
       throw new NotLoaded()
@@ -210,7 +212,7 @@ async function refresh(from: Project, of: Clip, file: Recording): Promise<void> 
       }
       batch(() => {
         trouble.value = null
-        absent.value = extras.filter(({ id }) => !opened.get(id))
+        absent.value = [...extras.filter(({ id }) => !opened.get(id)), ...own.filter(({ id }) => !loadedFonts.peek().has(id))]
         finished.show(planOf(from, of), files, font, parts.Preview)
         if (other) finished.goTo(0)
       })
@@ -231,6 +233,8 @@ function withoutTrouble(from: Project, of: Clip): Project {
   let all = true
   const usable = (effects: Effect[], partId?: Id) => effects.filter((one) => {
     if ('mediaId' in one) return Boolean(opened.get(one.mediaId))
+    // Without someone's own font, only its text is left out.
+    if (one.type === 'text' && fileIn(one) && !loadedFonts.peek().has(fileIn(one)!)) return false
     // The one whose part is chosen has to stay, so that it can be put right.
     if (one.id === framedId.value) return true
     const fine = effectTrouble(from, { clipId: of.id, ...(partId && { partId }) }, one.id) === null

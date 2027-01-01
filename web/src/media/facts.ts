@@ -1,7 +1,10 @@
 /** What music and pictures say about themselves, before they are added. */
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny'
 import { EditError, type Media } from '../model/project.ts'
+import { fontProblem, MAX_FONT } from '../render/characterTable.ts'
 
+/** What people add to a project, apart from recordings. */
+export type Extra = 'music' | 'image' | 'font'
 type Facts = Pick<Media, 'duration' | 'hasAudio' | 'width' | 'height'>
 
 async function musicFacts(file: File): Promise<Facts> {
@@ -23,8 +26,20 @@ async function pictureFacts(file: File): Promise<Facts> {
   return { width, height }
 }
 
+async function fontFacts(file: File): Promise<Facts> {
+  // Without reading all of a huge one first.
+  const bytes = file.size > MAX_FONT ? null : await file.arrayBuffer()
+  const problem = bytes ? fontProblem(bytes) : 'is over 20 MB'
+  if (problem) throw new EditError(`${file.name} ${problem}.`)
+  // Browsers are stricter than the command line about small faults.
+  await new FontFace('A font to check', bytes!).load()
+    .catch(() => { throw new EditError(`This browser can't use ${file.name}. Try another font.`) })
+  return {}
+}
+
 /** Throws an EditError if the file can't be used. */
-export async function factsOf(file: File, kind: 'music' | 'image'): Promise<Facts> {
+export async function factsOf(file: File, kind: Extra): Promise<Facts> {
   if (!file.size) throw new EditError(`${file.name} is empty.`)
+  if (kind === 'font') return fontFacts(file)
   return kind === 'music' ? musicFacts(file) : pictureFacts(file)
 }

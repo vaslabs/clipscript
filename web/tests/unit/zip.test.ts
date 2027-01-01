@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { addClip, addPart } from '../../src/model/edit.ts'
 import { type Media, newClip, newPart, type Project, ProjectError } from '../../src/model/project.ts'
 import { exportZip, importZip, safeName, ZipError } from '../../src/store/zip.ts'
-import { goal, match, text } from './samples.ts'
+import { goal, match, mine, text } from './samples.ts'
 
 const contents: Record<string, string> = { match: 'the recording', track: 'la la la', badge: 'png' }
 const getFile = async (media: Media) =>
@@ -246,6 +246,23 @@ test('safe names keep letters of every language', () => {
   expect(safeName('Γκολ στο 90\'')).toBe('Γκολ-στο-90')
   expect(safeName('v1.2 final')).toBe('v1.2-final')
   expect(safeName('é'.repeat(500)).length).toBeLessThanOrEqual(60)
+})
+
+test('only fonts that a text uses go along, and come back', async () => {
+  const project = goal()
+  project.media.push({ ...mine, size: 4 }, { ...mine, id: 'spare', name: 'spare.ttf' })
+  project.clips[0]!.parts[0]!.effects.push(text('f', 'Hi', { font: 'mine' }))
+  const { blob, missing } = await exportZip(project,
+    async (media) => media.kind === 'font' ? new Blob(['font']) : getFile(media), light)
+  expect(missing).toEqual([])
+  const files = await unpack(blob)
+  expect(files[mine.name]).toBe('font')
+  expect(JSON.stringify(files)).not.toContain('spare')
+  const back = await importZip(blob!)
+  const font = back.project.media.find((one) => one.kind === 'font')!
+  expect(font.id).not.toBe('mine')
+  expect(back.project.clips[0]!.parts[0]!.effects.at(-1)).toMatchObject({ words: 'Hi', font: font.id })
+  expect(await back.files.get(font.id)!.text()).toBe('font')
 })
 
 describe('import', () => {

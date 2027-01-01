@@ -1,6 +1,6 @@
 import type { VNode } from 'preact'
 import { kindAt, whyNoScript } from '../script/why.ts'
-import { FONT_NAMES } from '../model/fonts.ts'
+import { fontName } from '../model/fonts.ts'
 import { failedFonts, fontsIn, loadedFonts } from './fonts.ts'
 import { copy, scriptOf, showSpot } from './panel.ts'
 import { clip, project, selectedIndex } from './studio.ts'
@@ -23,7 +23,7 @@ export function ScriptPanel() {
   const unchecked = absent.filter((one) => failedFonts.value.has(one))
   const loading = absent.find((one) => !failedFonts.value.has(one))
   // Only then it is known whether the command line would take its texts.
-  if (loading) return <p class="box dim">Loading the font {FONT_NAMES[loading]}…</p>
+  if (loading) return <p class="box dim">Loading the font {fontName(loading, project.value!.media)}…</p>
   return (
     <>
       <div class="box row about-script">
@@ -32,7 +32,7 @@ export function ScriptPanel() {
         <button class="btn" onClick={() => copy('Script', text)}>Copy</button>
       </div>
       {unchecked.length > 0 && <p class="box hint">Not checked, because their fonts didn't load: texts
-        in {unchecked.map((one) => FONT_NAMES[one]).join(', ')}.</p>}
+        in {unchecked.map((one) => fontName(one, project.value!.media)).join(', ')}.</p>}
       <div class="scroll paper" tabIndex={0} role="region" aria-label="Script">
         <div class="code">{colored(text, selectedIndex.value)}</div>
       </div>

@@ -7,6 +7,7 @@ import {
 } from '../model/time.ts'
 import { cropProblem, cropShares, type Size, sizeBefore, sizesThrough } from '../model/picture.ts'
 import { captionFits, shownWords } from '../render/caption.ts'
+import { isBuiltIn } from '../model/fonts.ts'
 import { missingText, rulerOf } from '../render/rulers.ts'
 
 /** Why a clip can't become a script. The message is for people. */
@@ -69,7 +70,7 @@ function captionProblem(effect: Text, frame: Frame): string | null {
   const ruler = rulerOf(effect.font)
   if (!ruler) return null
   const missing = ruler.missing(shownWords(effect.words))
-  if (missing) problem = missingText(effect.font, missing)
+  if (missing) problem = missingText(ruler, missing)
   else if (frame && !captionFits(effect, frame.width, frame.height))
     problem = 'the caption is too long to fit in the frame'
   else problem = null
@@ -105,7 +106,8 @@ function step(effect: Effect, media: readonly Media[], frame: Frame, clock: Cloc
       return write(quoted(words), effect.range && effectTimes(effect.range, clock),
         effect.position !== 'bottom' && `:${effect.position}`,
         effect.animation !== 'pop' && `:${effect.animation}`,
-        effect.size !== 'default' && `:${effect.size}`, effect.font && `:${effect.font}`,
+        effect.size !== 'default' && `:${effect.size}`, 
+        effect.font && (isBuiltIn(effect.font) ? `:${effect.font}` : fileName(media, effect.font)),
         !['#ffffff', '#fff'].includes(color) && `"${color}"`)
     }
     case 'music': return write(fileName(media, effect.mediaId), number(effect.volume))

@@ -5,17 +5,18 @@ import {
   moveEffect, type Place, removeEffect, sortEffects, updateMedia, verticalAgain,
 } from '../model/edit.ts'
 import {
-  type Clip, type Effect, type EffectType, type Id, type Media, newEffect, newId, type Position, type Project,
+  type Clip, type Effect, type EffectType, fileIn, type Id, type Media, newEffect, newId, type Position, type Project,
   type Range,
 } from '../model/project.ts'
 import { cropsOfVertical, isCropping } from '../model/picture.ts'
 import { bestPlace, stepOf, type Warning } from '../model/steps.ts'
 import { floorToMillisecond, formatTime, watchedAt } from '../model/time.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../script/generate.ts'
+import type { Extra } from '../media/facts.ts'
 import { filesOf, saveFile } from '../store/db.ts'
 import { choose, type Chosen, mediaKind } from './files.ts'
 import * as finished from './finished.ts'
-import { loadedFonts } from './fonts.ts'
+import { fetchFont, loadedFonts } from './fonts.ts'
 import { noteFile, unstored } from './kept.ts'
 import { textNews } from './news.ts'
 import * as player from './player.ts'
@@ -159,7 +160,7 @@ function sayUnstored({ id, name }: Media): void {
 }
 
 /** Keeps a copy in this browser, so that it is there next time. Throws if it can't be used. */
-async function keep(file: File, kind: 'music' | 'image'): Promise<Media> {
+async function keep(file: File, kind: Extra): Promise<Media> {
   const id = project.value!.id
   const { factsOf } = await import('../media/facts.ts')
   const media: Media = {
@@ -211,6 +212,29 @@ export async function changeFile(place: Place, id: Id, kind: 'music' | 'image'):
   } catch (error) { return explain(error) }
 }
 
+/** Asks for a font file and gives it to a text. Returns the reason if it can't be used, or null. */
+export async function uploadFont(place: Place, id: Id): Promise<string | null> {
+  if (lookOnly()) return null
+  try {
+    const chosen = await choose('font')
+    return chosen && await giveFont(place, id, chosen.file)
+  } catch (error) { return explain(error) }
+}
+
+async function giveFont(place: Place, id: Id, file: File): Promise<string | null> {
+  const isFirst = !project.value!.media.some((one) => one.kind === 'font')
+  const media = await keep(file, 'font')
+  const problem = change((from) => {
+    const next = addMedia(from, media)
+    return changeEffect(next, place, id, { font: mediaNamed(next, media.name)!.id })
+  })
+  quiet()
+  if (problem) return problem
+  if (isFirst) say('The zip will include this font. Check that its licence lets you share it.')
+  sayUnstored(media)
+  return null
+}
+
 /** The project with one file in the place of another, wherever that is used. */
 function swapped(from: Project, gone: Media, media: Media): Project {
   const there = mediaNamed(from, media.name)
@@ -221,7 +245,7 @@ function swapped(from: Project, gone: Media, media: Media): Project {
   const id = known?.id ?? newOne
   if (id === gone.id) return next
   const point = (effects: Effect[]) => effects.map((one) =>
-    'mediaId' in one && one.mediaId === gone.id ? { ...one, mediaId: id } : one)
+    fileIn(one) !== gone.id ? one : one.type === 'text' ? { ...one, font: id } : { ...one, mediaId: id } as Effect)
   return {
     ...next, updatedAt: new Date().toISOString(),
     media: known ? next.media : next.media.map((one) => one.id === gone.id ? { ...one, id } : one),
@@ -235,7 +259,7 @@ function swapped(from: Project, gone: Media, media: Media): Project {
  * gets an id of its own, so that undo leads back to the missing one.
  */
 export async function bringBack(gone: Media): Promise<string | null> {
-  const kind = gone.kind === 'image' ? 'image' : 'music'
+  const kind = gone.kind === 'recording' ? 'music' : gone.kind
   try {
     const projectId = project.value!.id
     const chosen = await choose(kind)
@@ -253,6 +277,7 @@ export async function bringBack(gone: Media): Promise<string | null> {
     const swap = project.value
     const { id } = mediaNamed(project.value, media.name)!
     await saveFile({ mediaId: id, projectId, file }).then(() => noteFile(id), () => noteFile(id, file))
+    if (kind === 'font') void fetchFont(id)
     say(file.name === gone.name ? `${file.name} is here again.` : `${file.name} takes the place of ${gone.name}.`,
       { undo: !same && project.value === swap })
     sayUnstored({ ...media, id })
@@ -265,6 +290,13 @@ export async function takeFile(chosen: Chosen | null): Promise<void> {
   const kind = chosen && screen.value.kind === 'editor' ? mediaKind(chosen.file) : null
   if (!chosen || !kind) return openChosen(chosen)
   if (lookOnly()) return
+  if (kind === 'font') {
+    const place = chosenPlace()
+    const text = effectsIn(clip.value!, place).find((one) => one.id === openEffect.value && one.type === 'text')
+    if (!text) return say('Open a text first, then drop the font on it.', { bad: true })
+    const problem = await giveFont(place, text.id, chosen.file).catch(explain)
+    return problem ? say(problem, { bad: true }) : undefined
+  }
   const type = kind === 'music' ? 'music' : 'logo'
   if (!clip.value!.parts.length)
     return say(`Mark a cut first, then add ${type === 'music' ? 'music' : 'a logo'}.`, { bad: true })
@@ -422,7 +454,7 @@ export function scriptOf(from: Project, id: Id): string | ScriptProblem {
 
 /** Where these files are used, from the first clip to the last. */
 export function spotsOf(clips: readonly Clip[], files: readonly Media[]) {
-  const uses = (one: Effect) => 'mediaId' in one && files.some(({ id }) => id === one.mediaId)
+  const uses = (one: Effect) => files.some(({ id }) => id === fileIn(one))
   return clips.flatMap(({ id, parts, finish }) => [
     ...parts.flatMap((part) => part.effects.filter(uses)
       .map((one) => ({ id, at: { partId: part.id, effectId: one.id } }))),

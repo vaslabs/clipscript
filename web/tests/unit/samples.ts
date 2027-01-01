@@ -13,6 +13,9 @@ export const badge: Media = {
   id: 'badge', kind: 'image', name: 'badge.png', size: 20, lastModified: 3, width: 64, height: 64,
 }
 
+/** Scripts hold its name in quotes. */
+export const mine: Media = { id: 'mine', kind: 'font', name: 'Το "δικό" μου.ttf', size: 90, lastModified: 4 }
+
 export function text(id: string, words: string, more: object = {}): Effect {
   return {
     id, type: 'text', words, position: 'bottom', animation: 'pop', size: 'default',

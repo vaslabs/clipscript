@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { FONT_NAMES, FONT_SCALES, FONTS } from '../../src/model/fonts.ts'
+import { FONT_NAMES, fontScale, FONTS } from '../../src/model/fonts.ts'
 import { readCharacters } from '../../src/render/characterTable.ts'
 import { ROOT, tool } from './command-line.ts'
 
@@ -15,7 +15,7 @@ print(json.dumps({name: [font.label, font.scale, font.file, sorted(characters(fo
   expect(Object.keys(python)).toEqual([...FONTS])
   for (const font of FONTS) {
     const [label, scale, file, codes] = python[font]!
-    expect([FONT_NAMES[font], FONT_SCALES[font]]).toEqual([label, scale])
+    expect([FONT_NAMES[font], fontScale(font)]).toEqual([label, scale])
     const bytes = new Uint8Array(readFileSync(join(ROOT, 'assets/fonts', file))).buffer
     expect([...readCharacters(bytes)].toSorted((a, b) => a - b), font).toEqual(codes)
   }

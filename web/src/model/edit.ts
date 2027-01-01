@@ -8,8 +8,8 @@
  */
 import {
   type Clip, EditError, type Effect, type EffectContext, effectProblem, type EffectType,
-  finishSpan, fitEffects, type Id, lengthened, MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId,
-  type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS,
+  fileIn, finishSpan, fitEffects, type Id, lengthened, MAX_EFFECTS, MAX_PARTS, type Media, mediaProblem, newId,
+  type Part, partProblem, type Project, type Range, sameNameKey, TOO_MANY_PARTS, usedFiles,
 } from './project.ts'
 import type { Font } from './fonts.ts'
 import { cropsDiffer, cropShares, cropsOfVertical, cutsCanTake, isCropping, shapeAfter } from './picture.ts'
@@ -467,8 +467,11 @@ export function addMedia(project: Project, media: Media): Project {
   const same = mediaNamed(project, media.name)
   if (same && same.name === media.name && same.size === media.size
       && same.lastModified === media.lastModified) return project
-  checkMedia(project, media)
-  return updated(project, { media: [...project.media, media] })
+  // A new version of a font that no text uses takes its place.
+  const spare = media.kind === 'font' && same?.kind === 'font' && !usedFiles(project).has(same.id)
+  const others = spare ? project.media.filter((one) => one !== same) : project.media
+  checkMedia({ ...project, media: others }, media)
+  return updated(project, { media: [...others, media] })
 }
 
 /**
@@ -485,7 +488,7 @@ export function updateMedia(project: Project, mediaId: Id,
   const all = replaced(project.media, media)
   const clips = project.clips.map((clip) => {
     for (const effect of [...clip.finish, ...clip.parts.flatMap((part) => part.effects)])
-      if ('mediaId' in effect && effect.mediaId === mediaId)
+      if (fileIn(effect) === mediaId)
         checked(effectProblem(effect, all, null, null))
     const parts = clip.parts.map((part) => part.mediaId === mediaId ? refitted(part, all) : part)
     return settled({ ...clip, parts }, all)
@@ -493,29 +496,24 @@ export function updateMedia(project: Project, mediaId: Id,
   return updated(project, { media: all, clips })
 }
 
-function usedMedia(project: Project): Set<Id> {
-  return new Set(project.clips.flatMap((clip) =>
-    [...clip.finish, ...clip.parts.flatMap((part) => part.effects)]
-      .flatMap((effect) => 'mediaId' in effect ? [effect.mediaId] : [])))
-}
-
 /**
  * After a change: drops the music and pictures whose last effect it removed. Otherwise they
  * would still be in the zip, and a new version of the same file would be refused for its name.
+ * Fonts stay, so that people can try others and come back.
  */
 export function forgetUnused(before: Project, after: Project): Project {
   if (!after.media.some((one) => one.kind !== 'recording')) return after
-  const [was, is] = [usedMedia(before), usedMedia(after)]
+  const [was, is] = [usedFiles(before), usedFiles(after)]
   const media = after.media.filter((one) =>
-    one.kind === 'recording' || is.has(one.id) || !was.has(one.id))
+    one.kind === 'recording' || one.kind === 'font' || is.has(one.id) || !was.has(one.id))
   return media.length === after.media.length ? after : { ...after, media }
 }
 
 export function removeMedia(project: Project, mediaId: Id): Project {
   const media = need(project.media, mediaId, 'file')
   const user = project.clips.find((clip) =>
-    [...clip.parts, ...clip.finish, ...clip.parts.flatMap((part) => part.effects)]
-      .some((one) => 'mediaId' in one && one.mediaId === mediaId))
+    clip.parts.some((one) => one.mediaId === mediaId)
+      || [...clip.finish, ...clip.parts.flatMap((part) => part.effects)].some((one) => fileIn(one) === mediaId))
   if (user) throw new EditError(`${media.name} is used in ${user.name}. Remove it there first.`)
   return updated(project, { media: without(project.media, mediaId, 'file') })
 }

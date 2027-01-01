@@ -1,6 +1,6 @@
 /** Gets everything ready that a clip needs to be saved as a video. */
-import type { Font } from '../model/fonts.ts'
-import type { Clip, Id, Project } from '../model/project.ts'
+import { type Font, fontName, isBuiltIn } from '../model/fonts.ts'
+import type { Clip, Id, Media, Project } from '../model/project.ts'
 import type { SaveCheck, SaveProblem, SaveRequest } from '../render/save.ts'
 import { ScriptProblem } from '../script/generate.ts'
 import { kindAt, whyNoScript } from '../script/why.ts'
@@ -10,13 +10,17 @@ import { whatIsWrong } from './kept.ts'
 import { scriptOf, spotsOf } from './panel.ts'
 import { fileFor } from './studio.ts'
 
-const load = async (fonts: readonly Font[]) => {
+const load = async (fonts: readonly Font[], media: readonly Media[]) => {
   const [save, engine, zip] = await Promise.all(
     [import('../render/save.ts'), import('./engine.ts'), import('../store/zip.ts')])
   // The check before saving needs them in the page too, not only in the worker.
-  if ((await fetchFonts(fonts)).length) throw new Error("a font didn't load")
+  const gone = await fetchFonts(fonts)
+  if (gone.some(isBuiltIn)) throw new Error("a font didn't load")
+  const here = fonts.filter((one) => !gone.includes(one))
   return { ...save, openMusic: engine.openMusic, safeName: zip.safeName, font: await engine.fontBytes(),
-    fonts: new Map(await Promise.all(fonts.map(async (one) => [one, await engine.fontBytes(one)] as const))) }
+    fonts: new Map(await Promise.all(here.map(async (one) =>
+      [one, { name: fontName(one, media), bytes: isBuiltIn(one) ? await engine.fontBytes(one)
+        : await (await fileFor(media.find(({ id }) => id === one)!))!.arrayBuffer() }] as const))) }
 }
 export type Tools = Awaited<ReturnType<typeof load>>
 export type Ready = { tools: Tools; request: SaveRequest; check: SaveCheck; name: string }
@@ -25,7 +29,7 @@ export type Ready = { tools: Tools; request: SaveRequest; check: SaveCheck; name
 export class NotLoaded extends Error {}
 
 export async function prepare(from: Project, of: Clip): Promise<Ready> {
-  const tools = await load(fontsIn([of])).catch((error: unknown) => {
+  const tools = await load(fontsIn([of]), from.media).catch((error: unknown) => {
     console.warn(error)
     throw new NotLoaded()
   })

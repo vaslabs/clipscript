@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { type Font, FONT_NAMES } from '../model/fonts.ts'
-import { type Media, ProjectError } from '../model/project.ts'
+import { type Font, fontName } from '../model/fonts.ts'
+import { type Media, ProjectError, withoutSpareFonts } from '../model/project.ts'
 import type { ProjectSummary } from '../store/db.ts'
 import type { ExportResult, ImportResult } from '../store/zip.ts'
 import { kindAt, whyNoScript } from '../script/why.ts'
@@ -187,7 +187,7 @@ function NotHere({ files, text }: { files: Media[]; text: string }) {
 }
 
 function ExportZip() {
-  const { media, clips } = project.value!
+  const { media, clips } = withoutSpareFonts(project.value!)
   const recording = media.find((one) => one.kind === 'recording')
   const absent = missingIn(project.value!)
   const extras = media.filter((one) => one.kind !== 'recording')
@@ -256,7 +256,7 @@ function ExportZip() {
       {done.missing.length > 0 && <p class="hint">Not inside, because the browser couldn't read
         them: {done.missing.map((one) => one.name).join(', ')}.</p>}
       {done.unchecked.length > 0 && <p class="hint">Not checked, because their fonts didn't load: texts
-        in {done.unchecked.map((one) => FONT_NAMES[one]).join(', ')}. The script says so if one doesn't fit.</p>}
+        in {done.unchecked.map((one) => fontName(one, project.value!.media)).join(', ')}. The script says so if one doesn't fit.</p>}
       {done.skipped.length > 0 && <NoScript all />}
       <div class="end"><button class="btn main" onClick={close}>Close</button></div>
     </Box>

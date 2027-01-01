@@ -2,7 +2,7 @@
 import { type ComponentChildren, Fragment } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Place } from '../model/edit.ts'
-import { DEFAULT_FONT_NAME, type Font, FONT_NAMES, FONTS } from '../model/fonts.ts'
+import { DEFAULT_FONT_NAME, type Font, fontName, FONTS, isBuiltIn } from '../model/fonts.ts'
 import { type Effect, POSITIONS, type Position, type Range } from '../model/project.ts'
 import {
   type Field, limitProblem, type NumberField, type Option, readValue, shownValue, stepOf,
@@ -13,7 +13,7 @@ import { CropFields } from './Crop.tsx'
 import { letGo } from './focus.ts'
 import { failedFonts, fetchAllFonts, fetchFont, loadedFonts } from './fonts.ts'
 import { type Item, Menu } from './Menu.tsx'
-import { changeFile, giveTimes, moveEdge, set, typeInto } from './panel.ts'
+import { changeFile, giveTimes, moveEdge, set, typeInto, uploadFont } from './panel.ts'
 import { finishedTime, project, readOnly, selectedIndex } from './studio.ts'
 import { lengthText, typedTime } from './words.ts'
 
@@ -286,19 +286,24 @@ const family = (font: Font) => `"Studio Caption ${font}", var(--font)`
 
 function FontName({ effect, place, field }: Props<Extract<Field, { kind: 'font' }>>) {
   const value = valueOf(effect, 'font') as Font | undefined
-  const name = value ? FONT_NAMES[value] : DEFAULT_FONT_NAME
-  const choose = (font: Font | undefined) => { set(place, effect.id, 'font', font) }
+  const files = project.value!.media.filter((one) => one.kind === 'font')
+  const name = fontName(value, files)
+  const [problem, setProblem] = useState<string | null>(null)
+  const choose = (font: Font | undefined) => { setProblem(set(place, effect.id, 'font', font)) }
   const items = (): Item[] => [
     { text: DEFAULT_FONT_NAME, font: '"Studio Caption", var(--font)', checked: !value, run: () => choose(undefined) },
-    ...FONTS.map((one) => ({ text: FONT_NAMES[one], font: family(one), checked: one === value, run: () => choose(one) })),
+    ...[...FONTS, ...files.map((one) => one.id)].map((one) => (
+      { text: fontName(one, files), font: family(one), checked: one === value, run: () => choose(one) })),
+    'line',
+    { text: 'Upload a font…', run: () => { void uploadFont(place, effect.id).then(setProblem) } },
   ]
   return (
-    <Line id={idOf({ effect, place, field })} label={field.label}>
+    <Line id={idOf({ effect, place, field })} label={field.label} problem={problem}>
       <Menu className="btn fontname" label={`Font: ${name}`} items={items} disabled={readOnly.value}
         onOpen={() => { void fetchAllFonts() }}>
         <span class="grow ell" style={{ fontFamily: value ? family(value) : undefined }}>{name}</span>
       </Menu>
-      {value && failedFonts.value.has(value) && <p class="wrong" role="alert">This font didn't load, so
+      {value && isBuiltIn(value) && failedFonts.value.has(value) && <p class="wrong" role="alert">This font didn't load, so
         the text isn't checked. <button class="link" onClick={() => { void fetchFont(value) }}>Try again</button></p>}
     </Line>
   )

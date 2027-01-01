@@ -7,6 +7,7 @@
  */
 import type { VideoSample } from 'mediabunny'
 import { evenSize } from '../model/picture.ts'
+import { isBuiltIn } from '../model/fonts.ts'
 import type { Id } from '../model/project.ts'
 import {
   Backdrop, Captions, type Context, dim, drawLogo, familyOf, fontIsReady, free, GRAY, newCanvas, on, type Place,
@@ -69,7 +70,7 @@ const onlyMoves = ({ type }: Step) => type === 'crop' || type === 'shake' || typ
 
 /** Something a clip can't be drawn without. */
 export type Problem =
-  /** This logo is not among the images, or was closed. */
+  /** This logo is not among the images, or was closed. Or someone's own font was not loaded. */
   | { type: 'logo'; mediaId: Id }
   /** `loadCaptionFont` was not called here, or did not succeed. */
   | { type: 'font' }
@@ -161,7 +162,8 @@ export class Painter {
       if (step.type !== 'text') return []
       const family = familyOf(step.font, this.#font)
       if (!this.#ready.has(family)) {
-        if (!fontIsReady(family)) return [{ type: 'font' }]
+        if (!fontIsReady(family))
+          return [step.font && !isBuiltIn(step.font) ? { type: 'logo', mediaId: step.font } : { type: 'font' }]
         this.#ready.add(family)
       }
       const problem = this.#captions.problem(step)

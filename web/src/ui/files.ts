@@ -3,6 +3,8 @@
  * browser's window for saving isn't used: it empties an existing file before we hear of it.
  */
 
+import type { Extra } from '../media/facts.ts'
+
 export type Chosen = { file: File; handle?: FileSystemFileHandle }
 
 type Permission = { mode: 'read' }
@@ -19,12 +21,15 @@ const pickers = globalThis as unknown as Pickers
 const VIDEOS = ['.mkv', '.mp4', '.mov', '.webm', '.m4v']
 const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac']
 const PICTURES = ['.png', '.jpg', '.jpeg', '.webp']
-type Kind = 'video' | 'zip' | 'music' | 'image'
+/** The last ones can't be used, and the reason is said. */
+const FONT_FILES = ['.ttf', '.otf', '.ttc', '.otc', '.woff', '.woff2']
+type Kind = 'video' | 'zip' | 'music' | 'image' | 'font'
 const TYPES: Record<Kind, PickerType> = {
   zip: { description: 'Clipscript project', accept: { 'application/zip': ['.zip'] } },
   video: { description: 'Recordings', accept: { 'video/*': VIDEOS } },
   music: { description: 'Music', accept: { 'audio/*': SOUNDS } },
   image: { description: 'Pictures', accept: { 'image/*': PICTURES } },
+  font: { description: 'Fonts', accept: { 'font/*': ['.ttf', '.otf'] } },
 }
 
 /** The plain way in, for browsers without the picker. It is always on the page. */
@@ -60,10 +65,11 @@ export async function choose(kind: Kind): Promise<Chosen | null> {
   return asked
 }
 
-/** Music or a picture, by its name if the browser doesn't know its type. */
-export function mediaKind(file: File): 'music' | 'image' | null {
+/** Music, a picture or a font, by its name if the browser doesn't know its type. */
+export function mediaKind(file: File): Extra | null {
   const ending = /\.[^.]+$/.exec(file.name)?.[0].toLowerCase() ?? ''
   if (file.type.startsWith('audio/') || SOUNDS.includes(ending)) return 'music'
+  if (FONT_FILES.includes(ending)) return 'font'
   return PICTURES.includes(ending) || file.type.startsWith('image/') ? 'image' : null
 }
 

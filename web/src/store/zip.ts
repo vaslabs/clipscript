@@ -6,7 +6,7 @@
  */
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 import {
-  type Clip, type Effect, type Id, type Media, newId, parseProject, type Project, sameNameKey, toStore,
+  type Clip, type Effect, fileIn, type Id, type Media, newId, parseProject, type Project, sameNameKey, toStore, withoutSpareFonts,
 } from '../model/project.ts'
 import { generateScript, ScriptProblem } from '../script/generate.ts'
 import { whyNoScript } from '../script/why.ts'
@@ -104,9 +104,10 @@ function note(project: Project, names: string[], skipped: ExportResult['skipped'
  * isn't at hand. Throws ZipError if it would be too big. Whatever goes wrong, `writable` is
  * aborted, so that no half-written file is left.
  */
-export async function exportZip(project: Project,
+export async function exportZip(whole: Project,
   getFile: (media: Media) => Promise<Blob | undefined>, options: ExportOptions,
 ): Promise<ExportResult> {
+  const project = withoutSpareFonts(whole)
   const memory = options.writable ? undefined : memoryTarget()
   const writer = (options.writable ?? memory!.writable).getWriter()
   try {
@@ -331,8 +332,11 @@ export async function importZip(zip: Blob, limits = { unpacked: MAX_IN_MEMORY },
 
 function withNewIds(project: Project): Project {
   const media = new Map(project.media.map((one) => [one.id, newId()]))
-  const effects = (list: Effect[]) => list.map((one): Effect => 'mediaId' in one
-    ? { ...one, id: newId(), mediaId: media.get(one.mediaId)! } : { ...one, id: newId() })
+  const effects = (list: Effect[]) => list.map((one): Effect => {
+    const file = fileIn(one)
+    const next = file && media.get(file)
+    return { ...one, id: newId(), ...(next && (one.type === 'text' ? { font: next } : { mediaId: next })) } as Effect
+  })
   return {
     ...project, id: newId(),
     media: project.media.map((one) => ({ ...one, id: media.get(one.id)! })),

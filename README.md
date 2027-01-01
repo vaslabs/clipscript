@@ -164,7 +164,7 @@ For a Reel, make it vertical before adding text, so nothing is cropped off:
 - **Order matters.** Text added after `zoom` or `slow` keeps its size and speed; text added before changes with the picture.
 - **Positions** are one word: `:bottom` `:top` `:center` `:left` `:right` `:top-left` `:top-right` `:bottom-left` `:bottom-right`.
 - **Animations and sizes** are the ones above, with a colon: `:typewriter` `:big`.
-- **Fonts:** Montserrat, unless a text says `:narrow`, `:comic`, `:classic` or `:retro`. All have Latin, Greek and Cyrillic letters.
+- **Fonts:** Montserrat, unless a text says `:narrow`, `:comic`, `:classic` or `:retro`. All have Latin, Greek and Cyrillic letters. Or use a font file of your own, next to the script: `(text "Goal!" "MyFont-Bold.ttf")`. It must be a `.ttf` or `.otf` file with one weight, up to 20 MB. In Studio, choose **Upload a font…** in the list of fonts.
 - It looks like Clojure, but it isn't: only `def`, `defn`, `->` and these steps exist.
 
 ### Extensions

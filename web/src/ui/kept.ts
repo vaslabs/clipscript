@@ -1,6 +1,6 @@
 /** Which music and pictures are really kept in this browser. */
 import { signal } from '@preact/signals'
-import type { Id, Media, Project } from '../model/project.ts'
+import { type Id, type Media, type Project, withoutSpareFonts } from '../model/project.ts'
 import { filesOf } from '../store/db.ts'
 
 /** Files that the browser couldn't store. They are here until the page closes. */
@@ -20,7 +20,7 @@ export function noteFile(id: Id, held?: File): void {
   for (const all of [missing, broken]) all.value = new Set([...all.value].filter((one) => one !== id))
 }
 
-const extras = ({ media }: Project) => media.filter((one) => one.kind !== 'recording')
+const extras = (project: Project) => withoutSpareFonts(project).media.filter((one) => one.kind !== 'recording')
 
 export const unstoredIn = (project: Project | null): Media[] =>
   project ? extras(project).filter((one) => unstored.value.has(one.id)) : []

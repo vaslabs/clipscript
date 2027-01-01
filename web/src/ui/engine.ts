@@ -4,28 +4,34 @@ import NARROW from '../../../assets/fonts/FiraSansExtraCondensed-Bold.ttf?url'
 import CLASSIC from '../../../assets/fonts/Literata-Bold.ttf?url'
 import MONTSERRAT from '../../../assets/fonts/Montserrat-Bold.otf?url'
 import RETRO from '../../../assets/fonts/PressStart2P-Regular.ttf?url'
-import type { Font } from '../model/fonts.ts'
+import type { BuiltIn, Font } from '../model/fonts.ts'
 import type { Id, Position } from '../model/project.ts'
 import { canvasMeasure, layoutCaption } from '../render/caption.ts'
+import { fontProblem } from '../render/characterTable.ts'
 import { familyOf, loadCaptionFont, newCanvas } from '../render/effects.ts'
 import type { Box, RenderPlan } from '../render/plan.ts'
 
 export { Preview } from '../render/preview.ts'
 export { openMusic } from '../render/sound.ts'
 
-const FILES: Record<Font, string> = { narrow: NARROW, comic: COMIC, classic: CLASSIC, retro: RETRO }
+const FILES: Record<BuiltIn, string> = { narrow: NARROW, comic: COMIC, classic: CLASSIC, retro: RETRO }
 
-export async function fontBytes(font?: Font): Promise<ArrayBuffer> {
+export async function fontBytes(font?: BuiltIn): Promise<ArrayBuffer> {
   const answer = await fetch(font ? FILES[font] : MONTSERRAT)
   if (!answer.ok) throw new Error("the caption font can't be loaded")
   return answer.arrayBuffer()
 }
 const fonts = new Map<Font | undefined, Promise<string>>()
-/** Loads it once, or again if that failed. */
-export function loadFont(font?: Font): Promise<string> {
+/** Loads it once, or again if that failed. Someone's own font comes with its file. */
+export function loadFont(font?: Font, own?: File): Promise<string> {
   let wait = fonts.get(font)
   if (!wait) {
-    wait = fontBytes(font).then((bytes) => loadCaptionFont(bytes, font))
+    wait = own ? own.arrayBuffer().then((bytes) => {
+      // It may come from a zip that others made.
+      const problem = fontProblem(bytes)
+      if (problem) throw new Error(`${own.name} ${problem}`)
+      return loadCaptionFont(bytes, font, own.name)
+    }) : fontBytes(font as BuiltIn | undefined).then((bytes) => loadCaptionFont(bytes, font))
     fonts.set(font, wait)
     wait.catch(() => fonts.delete(font))
   }

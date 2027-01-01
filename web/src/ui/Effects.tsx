@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Place } from '../model/edit.ts'
-import type { Clip, Effect, Media } from '../model/project.ts'
+import { type Clip, type Effect, fileIn, type Media } from '../model/project.ts'
 import { offered, orderWarning, shapeOf, stepOf } from '../model/steps.ts'
 import { clipLengthOf, formatTime } from '../model/time.ts'
 import { effectTrouble } from '../script/generate.ts'
@@ -157,7 +157,7 @@ function Row({ place, effects, index, moveBy }: {
   const problem = effectTrouble(now, place, effect.id)
   // While it is open, the reason is next to the words.
   const trouble = open ? null : problem
-  const file = 'mediaId' in effect ? effect.mediaId : undefined
+  const file = fileIn(effect)
   const gone = missingIn(now).find((one) => one.id === file)
     ?? now.media.find((one) => one.id === file && broken.value.has(one.id))
   const note = `${effect.id}-note`
@@ -235,7 +235,7 @@ function Row({ place, effects, index, moveBy }: {
   )
 }
 
-/** For music and logos that this browser doesn't have, such as after an import without them. */
+/** For music, logos and fonts that this browser doesn't have, such as after an import without them. */
 function Missing({ media }: { media: Media }) {
   const [problem, setProblem] = useState<string | null>(null)
   return (

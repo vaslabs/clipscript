@@ -12,11 +12,13 @@ import { loadCaptionFont } from './effects.ts'
 import { endOfPart } from './pictures.ts'
 import { planClip, type RenderPlan } from './plan.ts'
 
+export type FontFiles = ReadonlyMap<Font, { bytes: ArrayBuffer; name: string }>
+
 export type PictureJob = {
   project: Project
   clipId: Id
   font: ArrayBuffer
-  fonts: ReadonlyMap<Font, ArrayBuffer>
+  fonts: FontFiles
   recordings: ReadonlyMap<Id, Blob>
   logos: ReadonlyMap<Id, Blob>
   bitrate: number
@@ -135,7 +137,7 @@ async function save(job: PictureJob): Promise<void> {
     }))
     // Without the font, `problems` says so.
     const font = await loadCaptionFont(job.font).catch(() => '')
-    await Promise.all(Array.from(job.fonts, ([name, bytes]) => loadCaptionFont(bytes, name).catch(() => '')))
+    await Promise.all(Array.from(job.fonts, ([one, { bytes, name }]) => loadCaptionFont(bytes, one, name).catch(() => '')))
     painter = new Painter(plan, { font, images })
     const problems = painter.problems()
     const config = await encoderFor({ ...plan, width, height }, job)
