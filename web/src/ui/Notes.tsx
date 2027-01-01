@@ -43,7 +43,10 @@ function Note({ part }: { part: Part }) {
     <>
       <h2>Cut {selectedIndex.value + 1} <span class="dim num">
         {formatTime(part.start)} – {formatTime(part.end)}</span></h2>
-      <label class="small dim" for="cut-note">What should happen in this cut?</label>
+      <div class="row small dim">
+        <label class="grow" for="cut-note">What should happen in this cut?</label>
+        {!readOnly.value && <span><kbd>Esc</kbd> when done</span>}
+      </div>
       <textarea id="cut-note" ref={field} class="field words" rows={4} value={part.note ?? ''}
         readOnly={readOnly.value} placeholder="Zoom in where the blue sphere jumps"
         onInput={(event) => {

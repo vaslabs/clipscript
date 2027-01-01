@@ -121,7 +121,7 @@ function Cut({ part, index, total }: { part: Part; index: number; total: number 
   const plays = seconds(partLength(part, project.value!.media))
   const number = index + 1
   const notes = tab.value === 'notes'
-  const has = notes ? part.note?.trim() : inWords(part.effects)
+  const has = notes ? part.note?.trim() ?? '' : inWords(part.effects)
   const trouble = notes ? null : troubleIn(project.value!, clip.value!, part.id)
   return (
     <li ref={row} class={`cut ${chosen ? 'sel' : ''} ${over ? 'over' : ''}`}

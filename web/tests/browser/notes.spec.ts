@@ -23,6 +23,8 @@ const prompt = (page: Page) => page.getByRole('region', { name: 'Prompt' })
 const mode = (page: Page, name: 'Edit' | 'Notes') =>
   page.getByRole('group', { name: 'What to work on' }).getByRole('button', { name })
 const pickCut = (page: Page, index: number) => cuts(page).nth(index).locator('.pick').click()
+const looks = (one: Locator) => one.evaluate((element) =>
+  [getComputedStyle(element).color, getComputedStyle(element).fontFamily])
 
 async function notedCuts(page: Page) {
   await openRecording(page, recording)
@@ -38,13 +40,15 @@ test('from cuts to a prompt', async ({ page, context }) => {
   await expect(panel(page)).toContainText('Mark a cut first.')
   await press(page, SECOND, 'i', SECOND, SECOND, 'o')
   await expect(note(page)).toBeFocused()
+  await expect(cuts(page).getByRole('button', { name: /^Cut 1, / }))
+    .toHaveAccessibleName('Cut 1, 00:01 to 00:03, plays for 2 s')
+  await expect(panel(page)).toContainText('Esc when done')
   // Letters and Enter are words now, not shortcuts.
   await page.keyboard.type('zoom i o t')
   await press(page, 'Enter')
   await page.keyboard.type('second line')
   await expect(note(page)).toHaveValue('zoom i o t\nsecond line')
   // A textarea has its own color and font unless it is told otherwise.
-  const looks = (one: Locator) => one.evaluate((element) => [getComputedStyle(element).color, getComputedStyle(element).fontFamily])
   expect(await looks(note(page))).toEqual(await looks(page.locator('body')))
   await expect(cuts(page)).toHaveCount(1)
   await expect(cuts(page)).toContainText('zoom i o t')
