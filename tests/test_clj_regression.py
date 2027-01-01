@@ -265,8 +265,9 @@ class Regression(unittest.TestCase):
         self.assertEqual(videos[0], videos[1])
         # Red from 1 to 2 and green from 2 to 3, both at half speed, without the first
         # second; then half a second of blue.
-        self.assertEqual("".join(map(dominant, frames(self.dir / "0.mp4"))),
-                         "r" * 30 + "g" * 60 + "b" * 15)
+        # ffmpeg 7 loses the last frame when a joined video with text is cut.
+        self.assertRegex("".join(map(dominant, frames(self.dir / "0.mp4"))),
+                         "^r{30}g{60}b{14,15}$")
 
 
 if __name__ == "__main__":
