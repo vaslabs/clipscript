@@ -190,11 +190,14 @@ Need a step that doesn't exist? Add one as a single file in `extensions/`. [`bla
 ```bash
 ./steps.sh                              # every step and option
 ./check.sh goal.clj                     # finds mistakes without making the video
+./ast.sh goal.clj > goal.ast.json       # the script as JSON, for other programs
 ./look.sh recording.mkv                 # look.jpg: 16 stills with their times
 ./look.sh recording.mkv 04:00-04:15     # the same, for one part
 ./look.sh recording.mkv 04:05.5         # one full-size still
 ./share-extension.sh old-film           # proposes your extension, see Contributing
 ```
+
+`make-video.sh` and `check.sh` take the JSON too. So you can write a program that changes scripts, your own syntax, or an interpreter in another language: see [the syntax tree](docs/ast.md).
 
 ## Step by step
 
