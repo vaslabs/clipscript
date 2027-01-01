@@ -55,6 +55,7 @@ them meaning (`def`, `defn`, `->`) while running them, so nobody else can reuse 
 Every node except the script has a `type`, and may have `at`: its `[line, column]` in the
 source. Definitions and calls may also have `name_at`, the position of their name, because
 some mistakes are about the name and some about the whole. Generated nodes leave both out.
+`result` is `null` for a script that only has definitions so far.
 
 `(-> rec (cut [00:01 00:03]) vertical)` becomes:
 

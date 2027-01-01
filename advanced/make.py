@@ -4,6 +4,7 @@ from pathlib import Path
 from advanced.encode import encode_with_layers
 from advanced.evaluate import Script
 from advanced.graph import build
+from advanced.parser import parse
 from advanced.reader import LangError, read
 from advanced.video import show_time
 from pipeline.media import check_output
@@ -20,7 +21,7 @@ def prepare(script_path, output=None):
     except (OSError, UnicodeDecodeError) as error:
         raise ScriptError(f"cannot read {script_path}: {error}") from error
     try:
-        video = script.run(read(text))
+        video = script.run(parse(read(text)))
         if output:
             check_output(output, *script.files)
         inputs, graph, picture, sound = build(video)

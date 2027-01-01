@@ -6,7 +6,7 @@ from pipeline.timeline import ScriptError
 
 
 class LangError(ScriptError):
-    """A mistake at a (line, column) of the script."""
+    """A mistake at a (line, column) of the script, or None if that isn't known."""
 
     def __init__(self, message, pos):
         super().__init__(message)
@@ -14,10 +14,10 @@ class LangError(ScriptError):
         self.calls = []  # (function name, position) from the inside out
 
     def describe(self, path):
-        trail = ", ".join(f"in {name}, used at {line}:{column}"
-                          for name, (line, column) in self.calls)
-        return (f"{path}:{self.pos[0]}:{self.pos[1]}: {self.message}"
-                + (f" ({trail})" if trail else ""))
+        trail = ", ".join(f"in {name}" + (f", used at {pos[0]}:{pos[1]}" if pos else "")
+                          for name, pos in self.calls)
+        place = f"{path}:{self.pos[0]}:{self.pos[1]}" if self.pos else path
+        return f"{place}: {self.message}" + (f" ({trail})" if trail else "")
 
 
 @dataclass(frozen=True)
