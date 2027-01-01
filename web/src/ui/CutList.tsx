@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Clip, Effect, Part } from '../model/project.ts'
 import { shapeOf, stepOf } from '../model/steps.ts'
 import { clipLengthOf, firstFrameFrom, formatTime, partLength } from '../model/time.ts'
-import { troubleIn } from './panel.ts'
+import { tab, troubleIn } from './panel.ts'
 import { Icon } from './icons.tsx'
 import { type Item, Menu } from './Menu.tsx'
 import { reader, shape } from './player.ts'
@@ -120,8 +120,9 @@ function Cut({ part, index, total }: { part: Part; index: number; total: number 
   const [from, to] = [formatTime(part.start), formatTime(part.end)]
   const plays = seconds(partLength(part, project.value!.media))
   const number = index + 1
-  const has = inWords(part.effects)
-  const trouble = troubleIn(project.value!, clip.value!, part.id)
+  const notes = tab.value === 'notes'
+  const has = notes ? part.note?.trim() : inWords(part.effects)
+  const trouble = notes ? null : troubleIn(project.value!, clip.value!, part.id)
   return (
     <li ref={row} class={`cut ${chosen ? 'sel' : ''} ${over ? 'over' : ''}`}
       draggable={!readOnly.value}

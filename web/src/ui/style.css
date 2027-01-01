@@ -21,7 +21,7 @@ html, body { height: 100%; margin: 0; }
 body { background: var(--bg-0); color: var(--text); font: var(--f-m)/1.4 var(--font);
   min-width: 1100px; overflow-y: hidden; }
 #app { height: 100%; display: grid; grid-template-rows: 48px auto minmax(0, 1fr); }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
 button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -192,6 +192,10 @@ header .name { font-weight: 600; font-size: var(--f-l); }
 .panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .panel h2 { margin-bottom: 8px; } .panel h2 span { font-weight: 400; }
 .about-script { padding-bottom: 8px; }
+.about-script h2 { margin: 0; }
+.box.alone { padding-top: var(--s3); }
+.code.prompt { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
+.field.words { display: block; width: 100%; height: auto; margin-top: 4px; padding: 6px var(--s2); resize: vertical; }
 .paper { background: var(--bg-0); }
 .nowrap { white-space: nowrap; display: inline-flex; gap: 4px; }
 .stack { display: grid; gap: 4px; }

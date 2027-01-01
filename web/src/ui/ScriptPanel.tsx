@@ -1,7 +1,7 @@
 import type { VNode } from 'preact'
 import { kindAt, whyNoScript } from '../script/why.ts'
-import { scriptOf, showSpot } from './panel.ts'
-import { clip, project, say, selectedIndex } from './studio.ts'
+import { copy, scriptOf, showSpot } from './panel.ts'
+import { clip, project, selectedIndex } from './studio.ts'
 
 export function ScriptPanel() {
   const { id } = clip.value!
@@ -17,14 +17,12 @@ export function ScriptPanel() {
       </div>
     )
   }
-  const copy = () => navigator.clipboard.writeText(text).then(() => say('Script copied.'),
-    () => say("The browser didn't allow copying. Select the text and press Ctrl+C.", { bad: true }))
   return (
     <>
       <div class="box row about-script">
         <p class="small dim grow">Written from your edits, and included in the zip. It can't be
           edited here.</p>
-        <button class="btn" onClick={copy}>Copy</button>
+        <button class="btn" onClick={() => copy('Script', text)}>Copy</button>
       </div>
       <div class="scroll paper" tabIndex={0} role="region" aria-label="Script">
         <div class="code">{colored(text, selectedIndex.value)}</div>

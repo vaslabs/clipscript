@@ -24,7 +24,8 @@ import {
   sayChanged, screen, selected, selectedIndex, WHOLE,
 } from './studio.ts'
 
-export const tab = signal<'effects' | 'script'>('effects')
+/** What the right side shows. Notes is a mode of its own, and the others are Edit. */
+export const tab = signal<'effects' | 'script' | 'notes'>('effects')
 /** The effect whose settings are shown. */
 export const openEffect = signal<Id | null>(null)
 /** The text whose words get the keyboard as soon as they are on the page. */
@@ -391,6 +392,11 @@ export function fix(place: Place, effect: Effect, how: Warning['fix']): void {
   } else if (edit((from) => sortEffects(from, place))) say('Order fixed.', { undo: true })
 }
 
+
+export function copy(what: 'Script' | 'Prompt', text: string): void {
+  navigator.clipboard.writeText(text).then(() => say(`${what} copied.`),
+    () => say("The browser didn't allow copying. Select the text and press Ctrl+C.", { bad: true }))
+}
 
 // Problems
 

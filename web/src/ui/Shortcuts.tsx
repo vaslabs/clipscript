@@ -82,7 +82,8 @@ export function onKey(event: KeyboardEvent): void {
   const name = nameOf(event)
   const target = event.target as Element
   if (target.matches(TYPING)) {
-    if (event.key === 'Enter' || event.key === 'Escape') {
+    // In a note, Enter makes a new line.
+    if (event.key === 'Enter' && !target.matches('textarea') || event.key === 'Escape') {
       // Enter would go on to press what gets the focus now.
       event.preventDefault()
       letGo(target as HTMLElement)
