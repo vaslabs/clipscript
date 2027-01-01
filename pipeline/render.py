@@ -6,7 +6,7 @@ from functools import cache
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from pipeline.fonts import DEFAULT_FONT, FONTS
+from pipeline.fonts import DEFAULT_FONT, FONTS, find
 from pipeline.timeline import ScriptError
 
 FONT = FONTS[DEFAULT_FONT].path
@@ -62,7 +62,7 @@ def _draw(lines, size, style):
 
 @cache
 def _font(size, name=DEFAULT_FONT):
-    return ImageFont.truetype(str(FONTS[name].path), size)
+    return ImageFont.truetype(str(find(name).path), size)
 
 
 def _outline(color):
@@ -73,8 +73,8 @@ def _outline(color):
 
 def _check_characters(text, name=DEFAULT_FONT):
     if name != DEFAULT_FONT:
-        if missing := FONTS[name].missing(text):
-            raise ScriptError(f"the font {FONTS[name].label} has no character {missing}")
+        if missing := find(name).missing(text):
+            raise ScriptError(f"the font {find(name).label} has no character {missing}")
         return
     font = _font(40)
     missing = bytes(font.getmask("\uffff"))
@@ -120,7 +120,7 @@ def layout(caption, width, height, margins_y=None):
     margin_x = round(width * MARGIN_X)
     top_margin, bottom_margin = margins_y or (round(min(width, height) * MARGIN_Y),) * 2
     room_x, room_y = width - 2 * margin_x, height - top_margin - bottom_margin
-    size = round(min(width, height) * TEXT_SIZE[caption.size] * FONTS[caption.font].scale)
+    size = round(min(width, height) * TEXT_SIZE[caption.size] * find(caption.font).scale)
     while True:
         font, stroke = _font(size, caption.font), max(1, round(size * 0.09))
         texts = _balanced_wrap(caption.text, font, room_x - 2 * stroke)

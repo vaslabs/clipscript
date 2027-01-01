@@ -11,6 +11,7 @@ from PIL import Image
 from advanced.evaluate import evaluate
 from advanced.reader import LangError, read
 from pipeline.media import probe
+from tests.font_files import GOOD
 from tests.test_stage import ROOT, frames, make_clip
 
 REC = '(def rec (video "rec.mkv"))\n'
@@ -163,6 +164,15 @@ class FinishVideo(unittest.TestCase):
         result = self.make('(music rec "song.mkv")', "song.mkv")
         self.assertEqual(result.returncode, 1)
         self.assertIn("overwrite", result.stderr)
+
+    def test_font_file_is_never_overwritten(self):
+        make_clip(self.dir / "rec.mkv")
+        (self.dir / "font.ttf").write_bytes(GOOD.read_bytes())
+        for script in ('(text rec "Hi" "font.ttf")', '(text rec "Hi" "./font.ttf")'):
+            with self.subTest(script):
+                result = self.make(script, "font.ttf")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual((self.dir / "font.ttf").read_bytes(), GOOD.read_bytes())
 
 
 class Readme(unittest.TestCase):

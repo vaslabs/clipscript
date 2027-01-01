@@ -1,10 +1,15 @@
+import shutil
+import tempfile
+import time
 import unicodedata
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
-from pipeline.fonts import FONTS
+from pipeline.fonts import FONTS, MAX_SIZE, FontError, check_file
 from pipeline.render import _check_characters, _font, layout
 from pipeline.timeline import Caption, ScriptError
+from tests.font_files import BAD, GOOD
 
 # All modern Greek. The three left out are not characters.
 GREEK = [chr(code) for code in range(0x384, 0x3CF) if code not in (0x38B, 0x38D, 0x3A2)]
@@ -115,3 +120,46 @@ class Others(unittest.TestCase):
         sizes = [layout(replace(caption, font=name), 1000, 1000).style["font"].size
                  for name in ("comic", "retro")]
         self.assertEqual(sizes, [75, 52])
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def file(self, data, name="My Font.ttf"):
+        path = self.folder / name
+        path.write_bytes(data)
+        return path
+
+    def test_all_our_own_could_be_used(self):
+        for name, font in FONTS.items():
+            with self.subTest(name):
+                check_file(font.path)
+
+    def test_bad_ones_are_refused_at_once_with_the_reason(self):
+        for name, (data, reason) in BAD.items():
+            with self.subTest(name):
+                path, start = self.file(data), time.monotonic()
+                with self.assertRaises(FontError) as caught:
+                    check_file(path)
+                self.assertEqual(str(caught.exception), f"My Font.ttf {reason}")
+                self.assertLess(time.monotonic() - start, 2)
+
+    def test_too_big(self):
+        path = self.file(b"")
+        with path.open("wb") as file:
+            file.truncate(MAX_SIZE + 1)
+        with self.assertRaisesRegex(FontError, "^My Font.ttf is over 20 MB$"):
+            check_file(path)
+
+    def test_a_file_draws_as_the_same_font_built_in(self):
+        path = self.folder / "Γράμματα.TTF"
+        shutil.copy(GOOD, path)
+        caption = Caption(0, 1, 0, "ΓΚΟΛ! What a save", "none", "center", "center")
+        ours, theirs = (layout(replace(caption, font=font), 1280, 720)
+                        for font in ("comic", path))
+        self.assertEqual(ours.image.tobytes(), theirs.image.tobytes())
+        with self.assertRaisesRegex(ScriptError, "^the font Γράμματα.TTF has no character 🎉$"):
+            layout(replace(caption, text="🎉", font=path), 1280, 720)
