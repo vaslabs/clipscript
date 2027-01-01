@@ -23,5 +23,6 @@ __pycache__/
 # Made by look.sh
 look.jpg
 *.txt
+!assets/fonts/*.txt
 *.clj
 *.ast.json

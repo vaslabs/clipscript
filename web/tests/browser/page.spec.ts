@@ -27,6 +27,8 @@ test('the licences and exact sources can be reached from the page', async ({ pag
   const about = page.getByRole('dialog', { name: 'About Clipscript Studio' })
   for (const [link, words] of [
     ['MIT licence', 'Vasilis Nicolaou'],
+    ['Montserrat', 'The Montserrat.Git Project Authors'],
+    ['Open Sans', 'The Open Sans Project Authors'],
     ['LGPL text', 'GNU LESSER GENERAL PUBLIC LICENSE'],
     ["FFmpeg's licence notes", 'Most files in FFmpeg are under'],
     ['Licences of everything else inside', 'Mozilla Public License'],

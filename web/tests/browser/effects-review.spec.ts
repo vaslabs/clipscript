@@ -175,41 +175,41 @@ test('a message says what a change of the cuts did to timed text', async ({ page
 
 test('words that the caption font lacks are kept, and marked wherever they matter', async ({ page }) => {
   await page.evaluate(() => Object.assign(window, { showSaveFilePicker: undefined }))
-  const typed = 'Goal by Γιάννης, 2-1'
+  const typed = 'Goal by ᾶris, 2-1'
   await press(page, 't')
   await page.keyboard.type(typed)
   await press(page, 'Enter')
   const words = panel(page).getByRole('textbox', { name: 'Words' })
   await expect(words).toHaveValue(typed)
-  await expect(row(page, 'Text').getByText('The caption font has no character Γ.')).toBeVisible()
+  await expect(row(page, 'Text').getByText('The caption font has no character ᾶ.')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Cut 2, .*A text needs a change/ })).toBeVisible()
   // The same once the row is closed, and for a text on the whole clip.
   await row(page, 'Text').locator('.t').click()
-  await expect(row(page, 'Text').locator('.note')).toHaveText('The caption font has no character Γ.')
+  await expect(row(page, 'Text').locator('.note')).toHaveText('The caption font has no character ᾶ.')
   await page.getByRole('tab', { name: 'Script' }).click()
-  await expect(panel(page)).toContainText(`“${typed}” in cut 2: the caption font has no character Γ.`)
+  await expect(panel(page)).toContainText(`“${typed}” in cut 2: the caption font has no character ᾶ.`)
   await page.getByRole('tab', { name: 'Effects' }).click()
 
   // Said before the export and after it.
   await press(page, 'Control+s')
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText(`“${typed}” in cut 2: the caption font has no character Γ.`)
+  await expect(dialog).toContainText(`“${typed}” in cut 2: the caption font has no character ᾶ.`)
   await expect(dialog).not.toContainText('with its script')
   const saving = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Export zip' }).click()
   const zip = join(mkdtempSync(join(folder, 'zip-')), 'out.zip')
   await (await saving).saveAs(zip)
   expect(run('unzip', ['-p', zip, 'project.json']).toString()).toContain(typed)
-  await expect(dialog).toContainText(`“${typed}” in cut 2: the caption font has no character Γ.`)
+  await expect(dialog).toContainText(`“${typed}” in cut 2: the caption font has no character ᾶ.`)
   await dialog.getByRole('button', { name: 'Show this text' }).click()
   await expect(words).toBeFocused()
-  await page.keyboard.type('Goal by Yannis')
+  await page.keyboard.type('Goal by Γιάννης')
   await press(page, 'Enter')
-  expect(await script(page)).toContain('(text "Goal by Yannis"')
+  expect(await script(page)).toContain('(text "Goal by Γιάννης"')
 
   await chooseWhole(page)
   await add(page, 'Text')
-  await page.keyboard.type('Γκολ')
+  await page.keyboard.type('ᾶ')
   await press(page, 'Enter')
   await expect(page.getByRole('button', { name: /^Whole clip, .*A text needs a change/ })).toBeVisible()
   // The rest of such a text can still be changed.
