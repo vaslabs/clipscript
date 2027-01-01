@@ -7,6 +7,7 @@
  * into another. Here each step can say which frame of the run before it a frame came from, so
  * any finished frame can be traced back to its recording.
  */
+import type { Font } from '../model/fonts.ts'
 import type {
   Animation, DenoiseMode, Effect, Id, Media, Position, Project, Range, TextSize,
 } from '../model/project.ts'
@@ -32,7 +33,7 @@ export type Step =
   | { type: 'fit'; picture: Box } & Size
   /** What a caption looks like `elapsed` seconds after it appeared. */
   | { type: 'text'; id: Id; words: string; position: Position; animation: Animation
-      size: TextSize; color: string; elapsed: number; duration: number } & Size
+      size: TextSize; color: string; font?: Font; elapsed: number; duration: number } & Size
   | { type: 'logo'; mediaId: Id; size: number; position: Position } & Size
   /** Scale this part of the picture, which has fractions of pixels, to the whole. */
   | { type: 'shake'; from: Box }
@@ -343,7 +344,7 @@ function text(stream: Stream, effect: Extract<Effect, { type: 'text' }>, clock: 
   const words = shownWords(effect.words)
   if (!words) return stream
   const { width, height, fps } = stream
-  const { id, position, animation, size, color } = effect
+  const { id, position, animation, size, color, font } = effect
   const range = effect.range && exactly(effect.range, clock)
   const start = range ? watched(range.start, clock) : 0
   const duration = range ? tidyNumber(watched(range.end, clock) - start) : clock.length
@@ -357,7 +358,8 @@ function text(stream: Stream, effect: Extract<Effect, { type: 'text' }>, clock: 
     if (number < first || number >= last) return null
     const elapsed = Math.max(0, number / fps - start)
     return {
-      type: 'text', id, words, position, animation, size, color, elapsed, duration, width, height,
+      type: 'text', id, words, position, animation, size, color, ...(font && { font }),
+      elapsed, duration, width, height,
     }
   })
 }

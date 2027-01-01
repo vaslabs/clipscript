@@ -9,7 +9,7 @@ import type { VideoSample } from 'mediabunny'
 import { evenSize } from '../model/picture.ts'
 import type { Id } from '../model/project.ts'
 import {
-  Backdrop, Captions, type Context, dim, drawLogo, fontIsReady, free, GRAY, newCanvas, on, type Place,
+  Backdrop, Captions, type Context, dim, drawLogo, familyOf, fontIsReady, free, GRAY, newCanvas, on, type Place,
   takeColorOut, Tape,
 } from './effects.ts'
 import type { Box, RenderPlan, Step } from './plan.ts'
@@ -114,7 +114,7 @@ export class DrawingLost extends Error {
 export class Painter {
   readonly #plan: RenderPlan
   readonly #font: string
-  #fontReady = false
+  readonly #ready = new Set<string>()
   readonly #images: ReadonlyMap<Id, ImageBitmap>
   readonly #captions: Captions
   readonly #backdrop = new Backdrop()
@@ -126,7 +126,7 @@ export class Painter {
   #scale = 1
 
   /**
-   * `font` is the name from `loadCaptionFont`. `images` are the logos, which stay the caller's
+   * `font` is the name from `loadCaptionFont` for Montserrat. Others have to be loaded too. `images` are the logos, which stay the caller's
    * to close.
    */
   constructor(plan: RenderPlan, { font, images }: { font: string; images: ReadonlyMap<Id, ImageBitmap> }) {
@@ -159,7 +159,11 @@ export class Painter {
       if (step.type === 'logo' && !this.#images.get(step.mediaId)?.width)
         return [{ type: 'logo', mediaId: step.mediaId }]
       if (step.type !== 'text') return []
-      if (!(this.#fontReady ||= fontIsReady(this.#font))) return [{ type: 'font' }]
+      const family = familyOf(step.font, this.#font)
+      if (!this.#ready.has(family)) {
+        if (!fontIsReady(family)) return [{ type: 'font' }]
+        this.#ready.add(family)
+      }
       const problem = this.#captions.problem(step)
       return problem ? [{ type: 'caption', id: step.id, message: problem.message }] : []
     })

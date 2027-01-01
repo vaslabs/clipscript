@@ -1,3 +1,4 @@
+import { type Font, FONTS } from './fonts.ts'
 import { WHOLE_PICTURE } from './picture.ts'
 import {
   clockOf, cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
@@ -7,6 +8,7 @@ import {
 export type Id = string
 export type Project = {
   format: 'clipscript-project'
+  /** As edited. See toStore. */
   version: 1
   id: Id
   name: string
@@ -52,7 +54,9 @@ export type Effect = { id: Id } & (
   | { type: 'crop'; left: number; top: number; width: number; height: number }
   | { type: 'vertical'; fit: 'blur' | Position }
   | { type: 'text'; words: string; range?: Range; position: Position
-      animation: Animation; size: TextSize; color: string }
+      animation: Animation; size: TextSize; color: string
+      /** Without one, it is Montserrat. */
+      font?: Font }
   | { type: 'music'; mediaId: Id; volume: number }
   | { type: 'mute'; range?: Range }
   | { type: 'denoise'; mode: DenoiseMode }
@@ -486,6 +490,7 @@ function readEffect(value: unknown, read: Reader): Effect {
       position: read.choice(from, 'position', POSITIONS),
       animation: read.choice(from, 'animation', ANIMATIONS),
       size: read.choice(from, 'size', TEXT_SIZES), color: read.text(from, 'color'),
+      ...(from.font !== undefined && { font: read.choice(from, 'font', FONTS) }),
     }
     case 'music': return {
       id, type, mediaId: read.id(from, 'mediaId'), volume: read.number(from, 'volume'),
@@ -572,11 +577,11 @@ export function parseProject(value: unknown): Project {
   const from = (typeof value === 'object' && value !== null ? value : {}) as Fields
   if (from.format !== 'clipscript-project')
     throw new ProjectError('This is not a Clipscript Studio project.')
-  if (typeof from.version === 'number' && from.version > 1)
+  if (typeof from.version === 'number' && from.version > 2)
     throw new ProjectError('This project was made by a newer version of Clipscript Studio. '
       + 'Reload the page to get the latest version, then try again.')
   const read = new Reader('')
-  if (from.version !== 1) read.fail('The version is not valid.')
+  if (from.version !== 1 && from.version !== 2) read.fail('The version is not valid.')
   const media = read.list(from.media, 'files')
     .map((one, i) => readMedia(one, new Reader(`file ${i + 1}`)))
   const clips = read.list(from.clips, 'clips')
@@ -592,6 +597,18 @@ export function parseProject(value: unknown): Project {
   const ids = allIds(project)
   if (new Set(ids).size < ids.length) read.fail('Two things have the same id.')
   return project
+}
+
+const hasFont = (effects: readonly Effect[]) => effects.some((one) => one.type === 'text' && one.font)
+
+/**
+ * A project as it is stored. Older versions of Studio, perhaps still open in another tab, would
+ * drop the fonts of texts and save the project without them. They refuse version 2 instead.
+ */
+export function toStore(project: Project): Omit<Project, 'version'> & { version: 1 | 2 } {
+  const needed = project.clips.some(({ finish, parts }) =>
+    hasFont(finish) || parts.some((one) => hasFont(one.effects)))
+  return needed ? { ...project, version: 2 } : project
 }
 
 function allIds(project: Project): Id[] {

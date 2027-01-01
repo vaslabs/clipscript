@@ -5,6 +5,7 @@
  * This is the only place that draws captions.
  */
 import { CantUse } from '../media/source.ts'
+import type { Font } from '../model/fonts.ts'
 import type { Position } from '../model/project.ts'
 import { roundEven } from '../model/time.ts'
 import { type AnimationState, animationState } from './animate.ts'
@@ -12,7 +13,9 @@ import {
   canvasMeasure, captionFits, type CaptionLayout, CaptionProblem, characterCount, coveredMargins,
   layoutCaption, revealed, setCaptionFont,
 } from './caption.ts'
+import { readCharacters } from './characterTable.ts'
 import { type Box, shares, type Step } from './plan.ts'
+import { makeRuler, setRuler } from './rulers.ts'
 
 export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 type StepOf<T extends Step['type']> = Extract<Step, { type: T }>
@@ -62,17 +65,33 @@ function fontSet(): FontFaceSet {
   return (globalThis as unknown as { fonts?: FontFaceSet }).fonts ?? document.fonts
 }
 
+/** The browser's name for the font of a text. `usual` is what `loadCaptionFont` gave for Montserrat. */
+export const familyOf = (font: Font | undefined, usual = FAMILY): string => font ? `${FAMILY} ${font}` : usual
+
 /**
- * Makes Montserrat Bold ready, and returns the name to use. A page and a worker each need it
- * once. Throws CantUse if these bytes aren't a font.
+ * Makes a font ready, Montserrat Bold if none is named, and returns the browser's name for it. A
+ * page and a worker each need it once. Throws CantUse if these bytes aren't a font.
  */
-export async function loadCaptionFont(font: ArrayBuffer): Promise<string> {
+export async function loadCaptionFont(bytes: ArrayBuffer, font?: Font): Promise<string> {
+  const family = familyOf(font)
   try {
-    fontSet().add(await new FontFace(FAMILY, font).load())
+    fontSet().add(await new FontFace(family, bytes).load())
+    if (font) setRuler(font, makeRuler(readCharacters(bytes), measureWith(family)))
   } catch (cause) {
     throw new CantUse('the caption font', 'damaged', { cause })
   }
-  return FAMILY
+  return family
+}
+
+function measureWith(family: string) {
+  const context = newCanvas(1, 1)
+  // Large, as a canvas may round what it says about heights.
+  const SIZE = 1000
+  return (word: string) => {
+    setCaptionFont(context, SIZE, family)
+    const box = context.measureText(word)
+    return { width: box.width / SIZE, up: box.actualBoundingBoxAscent / SIZE, down: box.actualBoundingBoxDescent / SIZE }
+  }
 }
 
 /** Without this check, a canvas would quietly use another font. */
@@ -86,8 +105,8 @@ type Sprite = { drawing: OffscreenCanvasRenderingContext2D; layout: CaptionLayou
 /** More than are ever on screen at once, in any sensible clip. */
 const KEPT_SPRITES = 12
 
-function keyOf({ id, width, height, words, position, size, color }: StepOf<'text'>): string {
-  return JSON.stringify([id, width, height, words, position, size, color])
+function keyOf({ id, width, height, words, position, size, color, font }: StepOf<'text'>): string {
+  return JSON.stringify([id, width, height, words, position, size, color, font])
 }
 
 /** Lays out each caption once and keeps its drawing while it is on screen. */
@@ -145,7 +164,7 @@ export class Captions {
       // Much quicker than finding out by laying it out.
       if (!captionFits(step, width, height))
         return new CaptionProblem('the caption is too long to fit in the frame')
-      return layoutCaption(step, width, height, canvasMeasure(newCanvas(1, 1), this.#family))
+      return layoutCaption(step, width, height, canvasMeasure(newCanvas(1, 1), familyOf(step.font, this.#family)))
     } catch (error) {
       if (error instanceof CaptionProblem) return error
       throw error
@@ -176,7 +195,7 @@ export class Captions {
     drawing.canvas.width = width
     drawing.canvas.height = height
     drawing.scale(width / layout.width, height / layout.height)
-    setCaptionFont(drawing, layout.size, this.#family)
+    setCaptionFont(drawing, layout.size, familyOf(step.font, this.#family))
     drawing.lineJoin = 'round'
     drawing.lineWidth = 2 * layout.stroke
     drawing.strokeStyle = layout.outline

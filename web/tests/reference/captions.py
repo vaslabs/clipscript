@@ -37,13 +37,13 @@ sizes = []
 
 def lay_out(case):
     measured = {}
-    render._font = lambda size, name: Recording(plain_font(size, name), size, measured)
+    render._font = lambda size, name="montserrat": Recording(plain_font(size, name), size, measured)
     render._measure = SimpleNamespace(textbbox=lambda *args, font, **more:
                                       plain_measure.textbbox(*args, font=font.font, **more))
     render._draw = lambda lines, size, style: sizes.append(size)
     width, height = case["width"], case["height"]
     caption = Caption(0, 1, 0, case["words"], "none", case["vertical"], case["horizontal"],
-                      case["color"], case["size"])
+                      case["color"], case["size"], case.get("font", "montserrat"))
     try:
         margins = margins_y(SimpleNamespace(width=width, height=height))
         sprite = render.layout(caption, width, height, margins)
