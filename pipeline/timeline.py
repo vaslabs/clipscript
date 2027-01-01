@@ -42,7 +42,7 @@ class Caption(Range):
     horizontal: str
     color: str = DEFAULT_COLOR
     size: str = "default"
-    font: str = DEFAULT_FONT
+    font: str | Path = DEFAULT_FONT  # a name in FONTS, or someone's own file
 
 
 def _seconds(hours, minutes, seconds):

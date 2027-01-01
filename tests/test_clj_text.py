@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 from advanced.evaluate import evaluate
 from advanced.reader import LangError, read
 from advanced.video import Text
+from tests.font_files import BAD, GOOD
 from tests.test_stage import ROOT, dominant, frames, make_clip
 
 REC = '(def rec (video "rec.mkv"))\n'
@@ -45,6 +47,24 @@ class TextStep(unittest.TestCase):
                               ":narrow :top": "narrow", ":classic": "classic"}.items():
             with self.subTest(options):
                 self.assertEqual(self.text(options).made_by.caption.font, font)
+
+    def test_font_files(self):
+        shutil.copy(GOOD, self.folder / "Το δικό μου.ttf")
+        script = evaluate(read(f'{REC}(text rec "Hi" :big "#f80" "Το δικό μου.ttf")'), self.folder)
+        caption = script.made_by.caption
+        self.assertEqual((caption.font, caption.color, caption.size),
+                         (self.folder / "Το δικό μου.ttf", "#ff8800", "big"))
+
+    def test_font_files_that_cannot_be_used(self):
+        (self.folder / "bad.otf").write_bytes(b"nothing")
+        shutil.copy(GOOD, self.folder / "good.otf")
+        (self.folder / "web.woff2").write_bytes(BAD["web 2"][0])
+        for line, message in (('"gone.ttf"', "file not found: .*gone.ttf"),
+                              ('"bad.otf"', "bad.otf is damaged or isn't a font"),
+                              ('"web.woff2"', "web.woff2 is a web font"),
+                              (':comic "good.otf"', "the font is given twice")):
+            with self.subTest(line), self.assertRaisesRegex(LangError, message):
+                self.text(line)
 
     def test_times_follow_the_clock(self):
         v = self.text("[00:04.5 00:05]", "(cut rec [00:04 00:06])")

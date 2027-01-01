@@ -8,7 +8,7 @@ from advanced import video as videos
 from advanced.parser import parse
 from advanced.reader import Keyword, LangError, Length, Node, Time
 from advanced.video import Range, Video
-from pipeline.fonts import DEFAULT_FONT, FONTS
+from pipeline.fonts import DEFAULT_FONT, FONTS, FontError, check_file
 from pipeline.media import check_sound, probe
 from pipeline.timeline import ANIMATIONS, ScriptError, parse_color
 
@@ -328,11 +328,22 @@ _TEXT_OPTIONS = {
     **{name: ("font", name) for name in FONTS if name != DEFAULT_FONT}}
 
 
+# The last ones can't be used, and are told apart from colors to say so.
+_FONT_FILES = ".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2"
+
+
 def _text_option(call, arg):
     """The setting an option of `text` is for, and its value."""
     value = arg.value
     if isinstance(value, Range):
         return "when", value
+    if isinstance(value, str) and value.lower().endswith(_FONT_FILES):
+        path = call.file(call.args.index(arg))
+        try:
+            check_file(path)
+        except FontError as error:
+            raise LangError(str(error), arg.pos) from None
+        return "font", path
     if isinstance(value, str):
         try:
             return "color", parse_color(value.lower())
@@ -550,6 +561,7 @@ def describe_steps():
                 words = " ".join(f":{word}" for word, (kind, _) in _TEXT_OPTIONS.items()
                                  if kind == setting)
                 lines.append(f"    {setting}: {words}")
+            lines[-1] += ', or a file of your own such as "MyFont.ttf"'
             lines.append('    color: a hex code such as "#ffd400"')
         if step.extension:
             lines.append(f"    Extension. Example: {step.example}")

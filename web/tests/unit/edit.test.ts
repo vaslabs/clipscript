@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  addClip, addEffect, cropAlike, cropAll, addMedia, addPart, changeEffect, duplicateClip, EditError, moveEffect,
+  addClip, addEffect, cropAlike, cropAll, addMedia, addPart, changeEffect, duplicateClip, EditError, forgetUnused, moveEffect,
   movePart, removeClip, removeEffect, removeMedia, removePart, renameClip, renameProject,
   retimePart, setNote, setShape, sortEffects, updateMedia, verticalAgain,
 } from '../../src/model/edit.ts'
@@ -9,7 +9,7 @@ import { History } from '../../src/model/history.ts'
 import {
   type Effect, MAX_EFFECTS, MAX_PARTS, type Media, newClip, newEffect, newPart, parseProject, type Project,
 } from '../../src/model/project.ts'
-import { goal, match, part, projectWith, text, track } from './samples.ts'
+import { goal, match, mine, part, projectWith, text, track } from './samples.ts'
 
 const p1 = { clipId: 'goal', partId: 'p1' }
 const finish = { clipId: 'goal' }
@@ -451,4 +451,16 @@ test('a note stays with its cut', () => {
   expect(setNote(noted, 'goal', 'p1', 'zoom at\nthe sphere ')).toBe(noted)
   expect(setNote(noted, 'goal', 'p1', '').clips[0]!.parts[0]).not.toHaveProperty('note')
   expect(() => setNote(noted, 'goal', 'gone', 'x')).toThrow('This cut is no longer there.')
+})
+
+test('a font stays in the list without a text, and makes way for a new version only then', () => {
+  const added = addMedia(goal(), mine)
+  const used = changeEffect(added, p1, words(added).id, { font: 'mine' })
+  const newer = { ...mine, id: 'newer', size: 91 }
+  expect(() => addMedia(used, newer)).toThrow('There is already a file called')
+  expect(() => removeMedia(used, 'mine')).toThrow('is used in Goal')
+  const spare = forgetUnused(used, changeEffect(used, p1, words(used).id, { font: 'comic' }))
+  expect(spare.media).toContainEqual(mine)
+  const media = addMedia(spare, newer).media.filter((one) => one.kind === 'font')
+  expect(media).toEqual([newer])
 })

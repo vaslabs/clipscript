@@ -5,7 +5,7 @@
  * This is the only place that draws captions.
  */
 import { CantUse } from '../media/source.ts'
-import type { Font } from '../model/fonts.ts'
+import { type Font, FONT_NAMES, isBuiltIn } from '../model/fonts.ts'
 import type { Position } from '../model/project.ts'
 import { roundEven } from '../model/time.ts'
 import { type AnimationState, animationState } from './animate.ts'
@@ -70,13 +70,13 @@ export const familyOf = (font: Font | undefined, usual = FAMILY): string => font
 
 /**
  * Makes a font ready, Montserrat Bold if none is named, and returns the browser's name for it. A
- * page and a worker each need it once. Throws CantUse if these bytes aren't a font.
+ * page and a worker each need it once. `name` is for someone's own file. Throws CantUse if these bytes aren't a font.
  */
-export async function loadCaptionFont(bytes: ArrayBuffer, font?: Font): Promise<string> {
+export async function loadCaptionFont(bytes: ArrayBuffer, font?: Font, name = ''): Promise<string> {
   const family = familyOf(font)
   try {
     fontSet().add(await new FontFace(family, bytes).load())
-    if (font) setRuler(font, makeRuler(readCharacters(bytes), measureWith(family)))
+    if (font) setRuler(font, makeRuler(isBuiltIn(font) ? FONT_NAMES[font] : name, readCharacters(bytes), measureWith(family)))
   } catch (cause) {
     throw new CantUse('the caption font', 'damaged', { cause })
   }

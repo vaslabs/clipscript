@@ -45,7 +45,7 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
     const files = { recordings: new Map(), logos: new Map(), music: new Map() }
     for (const media of given.media) {
       const file = chosen.get(media.name)
-      if (!file) continue
+      if (!file || media.kind === 'font') continue
       if (media.kind === 'image') files.logos.set(media.id, file)
       else if (media.kind === 'music') files.music.set(media.id, await studio.openMusic(file))
       else files.recordings.set(media.id, file)
@@ -57,12 +57,12 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
       await writable.close()
     }
     const progress: SaveProgress[] = []
-    const fonts = new Map<Font, ArrayBuffer>()
-    for (const [one, file] of more) {
+    const fonts = new Map<Font, { bytes: ArrayBuffer; name: string }>()
+    for (const [one, file, called] of more) {
       const bytes = await chosen.get(file)!.arrayBuffer()
       // The page checks with it, and the worker draws with it.
-      await studio.loadCaptionFont(bytes, one)
-      fonts.set(one, bytes)
+      await studio.loadCaptionFont(bytes, one, called)
+      fonts.set(one, { bytes, name: called })
     }
     const request: SaveRequest = {
       fonts,
@@ -91,7 +91,8 @@ export async function openSaving(page: Page, paths: Record<string, string>, proj
     }
     Object.assign(globalThis, tools)
   }, { given: project, font: basename(FONT), name: target, others: keep,
-    more: FONTS.filter((one) => JSON.stringify(project).includes(`"font":"${one}"`)).map((one) => [one, basename(FONT_FILES[one])] as const) })
+    more: [...FONTS.filter((one) => JSON.stringify(project).includes(`"font":"${one}"`)).map((one) => [one, basename(FONT_FILES[one]), ''] as const),
+      ...project.media.filter((one) => one.kind === 'font').map((one) => [one.id, one.name, one.name] as const)] })
 }
 
 type Counted = { openNow: Set<unknown>; workersLeft: string[]; wrong?: string }

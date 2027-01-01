@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import type { Effect, Project } from '../../src/model/project.ts'
 import { effectTrouble, generateScript, ScriptProblem } from '../../src/script/generate.ts'
 import { whyNoScript } from '../../src/script/why.ts'
-import { goal, match, part, projectWith, text, track } from './samples.ts'
+import { goal, match, mine, part, projectWith, text, track } from './samples.ts'
 
 test('the example in the plan, exactly', () => {
   expect(generateScript(goal(), 'goal')).toBe(`; Goal, made with Clipscript Studio
@@ -139,12 +139,21 @@ test('no script is made that the command line would refuse', () => {
   expect(problem(ancient)).toBe('the caption font has no character ᾶ')
 })
 
+test('a font of their own is named by its file, before the color', () => {
+  const project = projectWith([{ id: 'c', name: 'C', finish: [], parts: [part('p', 1, 3, [
+    text('t', 'Hi', { font: 'mine', color: '#ffd400' })])] }], [match, mine])
+  expect(generateScript(project, 'c')).toContain('(text "Hi" "Το \\"δικό\\" μου.ttf" "#ffd400")')
+  setRuler('mine', makeRuler(mine.name, new Set([72]), () => ({ width: 1, up: 1, down: 0 })))
+  const other = structuredClone(project)
+  expect(() => generateScript(other, 'c')).toThrow(`the font ${mine.name} has no character i`)
+})
+
 test('a font is an option, and its own characters count', () => {
   expect(steps(text('t', 'Hi', { font: 'comic', size: 'big', color: '#ffd400' })))
     .toEqual(['(text "Hi" :big :comic "#ffd400")'])
   // Nothing is known yet about a font that isn't loaded.
   expect(troubleWith(text('t', 'Hi 🎉', { font: 'retro' }))).toBeNull()
-  setRuler('retro', makeRuler(new Set([72, 105]), (word) => ({ width: word.length, up: 1, down: 0 })))
+  setRuler('retro', makeRuler('Retro', new Set([72, 105]), (word) => ({ width: word.length, up: 1, down: 0 })))
   expect(troubleWith(text('t', 'Hi', { font: 'retro' }))).toBeNull()
   expect(troubleWith(text('t', 'Hi 🎉', { font: 'retro' }))).toBe('The font Retro has no character 🎉.')
   expect(troubleWith(text('t', 'Hi '.repeat(30000), { font: 'retro' }))).toBe('The caption is too long to fit in the frame.')

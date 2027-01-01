@@ -10,12 +10,11 @@ import {
   EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget, type StreamTargetChunk,
 } from 'mediabunny'
 import { Recording } from '../media/source.ts'
-import type { Font } from '../model/fonts.ts'
 import type { Id, Project } from '../model/project.ts'
 import type { Problem } from './draw.ts'
 import { planClip, type RenderPlan, silences, type SoundPlan } from './plan.ts'
 import { recordingsIn } from './preview.ts'
-import type { FromWorker, PictureJob, ToWorker } from './save.worker.ts'
+import type { FontFiles, FromWorker, PictureJob, ToWorker } from './save.worker.ts'
 import SaveWorker from './save.worker.ts?worker&inline'
 import { type ClipSound, prepareSound, SAMPLE_RATE, type Stereo, stereoOf } from './sound.ts'
 
@@ -37,7 +36,7 @@ export type SaveRequest = {
   /** The bytes of Montserrat Bold. */
   font: ArrayBuffer
   /** Those of the other fonts that its texts use. */
-  fonts?: ReadonlyMap<Font, ArrayBuffer>
+  fonts?: FontFiles
   /**
    * A new, empty file in the browser's own storage (OPFS), for the video to be downloaded from.
    * Any other is refused untouched. Whoever made it also deletes it. Null keeps the video in memory.

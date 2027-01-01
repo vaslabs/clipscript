@@ -1,4 +1,4 @@
-import { type Font, FONTS } from './fonts.ts'
+import { type Font, isBuiltIn } from './fonts.ts'
 import { WHOLE_PICTURE } from './picture.ts'
 import {
   clockOf, cutLength, firstFrameFrom, floorToMillisecond, formatTime, frameTime, joinedLengthOf,
@@ -33,7 +33,7 @@ export type Media = {
   /** How many ticks a second the file counts its picture's times in. Slow motion depends on it. */
   timescale?: number
 }
-export type MediaKind = 'recording' | 'music' | 'image'
+export type MediaKind = 'recording' | 'music' | 'image' | 'font'
 export type Clip = { id: Id; name: string; parts: Part[]; finish: Effect[] }
 export type Part = {
   id: Id; mediaId: Id; start: number; end: number; effects: Effect[]
@@ -90,6 +90,24 @@ export class ProjectError extends Error {
 /** A change that breaks a limit. The message is short and for people. */
 export class EditError extends Error {
   override name = 'EditError'
+}
+
+/** The file that an effect needs, if any. */
+export function fileIn(effect: Effect): Id | undefined {
+  if ('mediaId' in effect) return effect.mediaId
+  return effect.type === 'text' && effect.font && !isBuiltIn(effect.font) ? effect.font : undefined
+}
+
+export function usedFiles(project: Project): Set<Id> {
+  return new Set(project.clips.flatMap((clip) =>
+    [...clip.finish, ...clip.parts.flatMap((part) => part.effects)].flatMap((one) => fileIn(one) ?? [])))
+}
+
+/** Fonts stay in the list when no text uses them any more, but are not given away with the project. */
+export function withoutSpareFonts(project: Project): Project {
+  const used = usedFiles(project)
+  const media = project.media.filter((one) => one.kind !== 'font' || used.has(one.id))
+  return media.length === project.media.length ? project : { ...project, media }
 }
 
 // New things
@@ -227,6 +245,8 @@ export function mediaProblem(media: Media): string | null {
   const wrong = (what: string) => `The ${what} of ${media.name} is not valid.`
   const name = mediaNameProblem(media.name)
   if (name) return name
+  // A script would take it for a color.
+  if (media.kind === 'font' && !/\.(?:ttf|otf)$/i.test(media.name)) return `${media.name} is not a .ttf or .otf file.`
   if (media.size === undefined || !least(media.size, 0)) return wrong('size')
   if (media.lastModified === undefined || !least(media.lastModified, -Infinity))
     return wrong('date')
@@ -314,10 +334,12 @@ export function effectProblem(effect: Effect, media: readonly Media[], span: Ran
     case 'text':
       if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(effect.color))
         return 'The color must be a code such as #ffd400.'
+      if (effect.font && !isBuiltIn(effect.font) && media.find((one) => one.id === effect.font)?.kind !== 'font')
+        return 'The font is missing.'
       return effect.range ? rangeProblem(effect.range, span) : null
     case 'music': {
       const file = media.find((one) => one.id === effect.mediaId)
-      if (!file || file.kind === 'image') return 'The music file is missing.'
+      if (file?.kind !== 'music' && file?.kind !== 'recording') return 'The music file is missing.'
       if (file.hasAudio === false) return `There is no sound in ${file.name}.`
       return between(effect.volume, 0, 1, 'The volume of music')
     }
@@ -451,7 +473,7 @@ class Reader {
 function readMedia(value: unknown, read: Reader): Media {
   const from = read.fields(value)
   const media: Media = {
-    id: read.id(from), kind: read.choice(from, 'kind', ['recording', 'music', 'image']),
+    id: read.id(from), kind: read.choice(from, 'kind', ['recording', 'music', 'image', 'font']),
     name: read.text(from, 'name'), size: read.number(from, 'size'),
     lastModified: read.number(from, 'lastModified'),
   }
@@ -490,7 +512,7 @@ function readEffect(value: unknown, read: Reader): Effect {
       position: read.choice(from, 'position', POSITIONS),
       animation: read.choice(from, 'animation', ANIMATIONS),
       size: read.choice(from, 'size', TEXT_SIZES), color: read.text(from, 'color'),
-      ...(from.font !== undefined && { font: read.choice(from, 'font', FONTS) }),
+      ...(from.font !== undefined && { font: read.id(from, 'font') }),
     }
     case 'music': return {
       id, type, mediaId: read.id(from, 'mediaId'), volume: read.number(from, 'volume'),
@@ -577,11 +599,11 @@ export function parseProject(value: unknown): Project {
   const from = (typeof value === 'object' && value !== null ? value : {}) as Fields
   if (from.format !== 'clipscript-project')
     throw new ProjectError('This is not a Clipscript Studio project.')
-  if (typeof from.version === 'number' && from.version > 2)
+  if (typeof from.version === 'number' && from.version > 3)
     throw new ProjectError('This project was made by a newer version of Clipscript Studio. '
       + 'Reload the page to get the latest version, then try again.')
   const read = new Reader('')
-  if (from.version !== 1 && from.version !== 2) read.fail('The version is not valid.')
+  if (from.version !== 1 && from.version !== 2 && from.version !== 3) read.fail('The version is not valid.')
   const media = read.list(from.media, 'files')
     .map((one, i) => readMedia(one, new Reader(`file ${i + 1}`)))
   const clips = read.list(from.clips, 'clips')
@@ -603,9 +625,11 @@ const hasFont = (effects: readonly Effect[]) => effects.some((one) => one.type =
 
 /**
  * A project as it is stored. Older versions of Studio, perhaps still open in another tab, would
- * drop the fonts of texts and save the project without them. They refuse version 2 instead.
+ * drop the fonts of texts and save the project without them. They refuse version 2 instead, and
+ * those that know only the built-in fonts refuse version 3.
  */
-export function toStore(project: Project): Omit<Project, 'version'> & { version: 1 | 2 } {
+export function toStore(project: Project): Omit<Project, 'version'> & { version: 1 | 2 | 3 } {
+  if (project.media.some((one) => one.kind === 'font')) return { ...project, version: 3 }
   const needed = project.clips.some(({ finish, parts }) =>
     hasFont(finish) || parts.some((one) => hasFont(one.effects)))
   return needed ? { ...project, version: 2 } : project

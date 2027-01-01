@@ -2,11 +2,13 @@
  * What has to be known about a font to say whether a text can be shown in it. Montserrat's is
  * always there, so that typing needs no font. The others' come with their files.
  */
-import { type Font, FONT_NAMES } from '../model/fonts.ts'
+import type { Font } from '../model/fonts.ts'
 import { missingCharacter } from '../script/characters.ts'
 import { widthOf } from './widths.ts'
 
 export type Ruler = {
+  /** What the command line calls the font. */
+  name: string
   /** The first character that the font doesn't have. */
   missing: (words: string) => string | undefined
   /** The width of a word, as a share of the text height. */
@@ -15,7 +17,9 @@ export type Ruler = {
   height: (words: readonly string[]) => number
 }
 
-const MONTSERRAT: Ruler = { missing: missingCharacter, width: widthOf, height: () => 1.35 }
+const MONTSERRAT: Ruler = {
+  name: 'the caption font', missing: missingCharacter, width: widthOf, height: () => 1.35,
+}
 const rulers = new Map<Font, Ruler>()
 
 /** Undefined until the font is loaded. Then nothing is known about its texts yet. */
@@ -27,7 +31,7 @@ export function setRuler(font: Font, ruler: Ruler): void { rulers.set(font, rule
 const INVISIBLE = /[\u00ad\u200b-\u200f\u2060-\u2064\ufe00-\ufe0f\ufeff]/gu
 
 /** `measure` gives the width of a word and how far it goes up and down, at a text height of 1. */
-export function makeRuler(characters: ReadonlySet<number>,
+export function makeRuler(label: string, characters: ReadonlySet<number>,
   measure: (word: string) => { width: number; up: number; down: number }): Ruler {
   const known = new Map<string, ReturnType<typeof measure>>()
   const look = (word: string) => {
@@ -40,6 +44,7 @@ export function makeRuler(characters: ReadonlySet<number>,
     return found
   }
   return {
+    name: `the font ${label}`,
     missing: (words) => Array.from(words.normalize('NFC').replace(INVISIBLE, ''))
       .find((one) => !/\s/.test(one) && !characters.has(one.codePointAt(0)!)),
     width: (word) => look(word).width,
@@ -48,6 +53,4 @@ export function makeRuler(characters: ReadonlySet<number>,
 }
 
 /** As the command line says it. */
-export function missingText(font: Font | undefined, character: string): string {
-  return `the ${font ? `font ${FONT_NAMES[font]}` : 'caption font'} has no character ${character}`
-}
+export const missingText = ({ name }: Ruler, character: string): string => `${name} has no character ${character}`

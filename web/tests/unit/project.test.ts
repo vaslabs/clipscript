@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import {
-  EditError, type Effect, type EffectType, MAX_PARTS, newClip, newEffect, newPart, newProject,
+  EditError, type Effect, type EffectType, MAX_PARTS, newClip, newEffect, newPart, newProject, type Media,
   parseProject, toStore, ProjectError,
 } from '../../src/model/project.ts'
-import { badge, goal, match, part, projectWith, text, track } from './samples.ts'
+import { badge, goal, match, mine, part, projectWith, text, track } from './samples.ts'
 
 /** The message for a project after `change`, which breaks it. */
 function refusal(change: (project: any) => void): string {
@@ -39,7 +39,7 @@ test('unknown fields are dropped everywhere', () => {
 })
 
 test('a newer version is refused with the reason', () => {
-  expect(refusal((p) => { p.version = 3 })).toContain('made by a newer version')
+  expect(refusal((p) => { p.version = 4 })).toContain('made by a newer version')
   // Even if everything else has changed too.
   expect(() => parseProject({ format: 'clipscript-project', version: 9 }))
     .toThrow('made by a newer version')
@@ -271,5 +271,20 @@ test('a font makes a project that older versions of Studio refuse instead of dro
   expect(parseProject(stored)).toEqual(project)
   const unknown = structuredClone(stored)
   Object.assign(unknown.clips[0]!.parts[0]!.effects.at(-1)!, { font: 'papyrus' })
-  expect(() => parseProject(unknown)).toThrow('the font is unknown')
+  expect(() => parseProject(unknown)).toThrow('the font is missing')
+})
+
+test('a font of their own needs its file, with a name that a script takes for a font', () => {
+  const project = { ...goal(), media: [...goal().media, mine] }
+  // The version before reads 2, but would call the project damaged.
+  expect(toStore(project).version).toBe(3)
+  project.clips[0]!.parts[0]!.effects.push(text('f', 'Hi', { font: 'mine' }))
+  expect(parseProject(structuredClone(toStore(project)))).toEqual(project)
+  const wrong = (change: (media: Media) => void) => {
+    const copy = structuredClone(toStore(project))
+    change(copy.media.at(-1)!)
+    return () => parseProject(copy)
+  }
+  expect(wrong((one) => { one.kind = 'image' })).toThrow('the font is missing')
+  expect(wrong((one) => { one.name = 'mine.woff' })).toThrow('not a .ttf or .otf file')
 })

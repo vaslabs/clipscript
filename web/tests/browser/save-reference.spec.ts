@@ -1,12 +1,13 @@
 /** Videos saved in the browser are the ones that ./make-video.sh makes of the same clip. */
+import { copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Effect, Media } from '../../src/model/project.ts'
 import { planClip } from '../../src/render/plan.ts'
 import { makeRecording, numbersIn, run, soundIn } from '../media.ts'
 import { temporaryFolder } from '../reference/command-line.ts'
-import { badge, match, text, track } from '../unit/samples.ts'
+import { badge, match, mine, text, track } from '../unit/samples.ts'
 import { expect, test } from './fixtures.ts'
-import { type Case, cut, makeVideo, projectOf } from './rendering.ts'
+import { type Case, cut, FONT_FILES, makeVideo, projectOf } from './rendering.ts'
 import { factsOf, framesAlike, levelOf, makeMoving, openSaving, pathsIn, saveTo, shiftOf } from './saving.ts'
 
 const folder = temporaryFolder()
@@ -18,6 +19,7 @@ const media: Media[] = [
   { ...match, id: 'phone', name: 'phone.mp4', duration: 4, width: 720, height: 1280, fps: [30, 1] },
   { ...track, id: 'music', name: 'music.wav', duration: 30 },
   { ...badge, id: 'logo', name: 'logo.png' },
+  { ...mine, id: 'own', name: 'Δικό μου.ttf' },
 ]
 const files = pathsIn(folder.path, media)
 test.beforeAll(() => {
@@ -31,6 +33,7 @@ test.beforeAll(() => {
   makeMoving(files['lying.mp4'] = join(folder.path, 'lying.mp4'), 4, '30', '1280x720')
   run('ffmpeg', ['-v', 'error', '-y', '-display_rotation', '90', '-i', files['lying.mp4'], '-c', 'copy', files['phone.mp4']!])
   delete files['lying.mp4']
+  copyFileSync(FONT_FILES.classic, files['Δικό μου.ttf']!)
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*(300*t+25*t*t))':s=44100:d=30", files['music.wav']!])
   run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:d=1', '-frames:v', '1', files['logo.png']!])
 })
@@ -61,6 +64,8 @@ const CASES: Compared[] = [
     text('b', 'Τι απόκρουση', { font: 'comic', position: 'center', animation: 'none', color: '#ffd400' })]),
   cut('moving', 4, 5.5, [text('c', 'Γιάννης Ώρα', { font: 'classic', position: 'top', animation: 'typewriter' }),
     text('d', 'ΓΚΟΛ 2-1', { font: 'retro', animation: 'none', size: 'big' })])] },
+  { name: 'own-font', parts: [cut('moving', 1, 2.5, [
+    text('a', 'ΓΚΟΛ! Skill issue', { font: 'own', position: 'top', animation: 'none' })])] },
   { name: 'rates', parts: [cut('tv', 1, 3), cut('moving', 2, 4), cut('tv', 5, 6.5)] },
   { name: 'reel', stretched: true, parts: [
     cut('moving', 1, 3, [text('t', 'Skill issue', { range: { start: 1.5, end: 2.8 }, color: '#ffd400' })]),

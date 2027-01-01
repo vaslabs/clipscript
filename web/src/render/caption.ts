@@ -4,7 +4,7 @@
  */
 import { type Effect, type TextSize, UNWRITABLE } from '../model/project.ts'
 import { roundEven } from '../model/time.ts'
-import { FONT_SCALES } from '../model/fonts.ts'
+import { fontScale } from '../model/fonts.ts'
 import { missingText, rulerOf } from './rulers.ts'
 
 /** A text effect, or anything with the same looks. */
@@ -82,7 +82,7 @@ function outlineWidth(size: number): number {
 }
 
 function startSize({ size, font }: Pick<Caption, 'size' | 'font'>, width: number, height: number): number {
-  return roundEven(Math.min(width, height) * TEXT_SIZE[size] * (font ? FONT_SCALES[font] : 1))
+  return roundEven(Math.min(width, height) * TEXT_SIZE[size] * fontScale(font))
 }
 
 /** The next text height to try when a caption doesn't fit. */
@@ -137,8 +137,9 @@ export function layoutCaption(caption: Caption, width: number, height: number,
   measure: Measure): CaptionLayout {
   const text = shownWords(caption.words)
   if (!text) throw new CaptionProblem('the text is empty')
-  const missing = rulerOf(caption.font)?.missing(text)
-  if (missing) throw new CaptionProblem(missingText(caption.font, missing))
+  const ruler = rulerOf(caption.font)
+  const missing = ruler?.missing(text)
+  if (ruler && missing) throw new CaptionProblem(missingText(ruler, missing))
 
   const words = text.split(' ')
   const place = caption.position.split('-')
